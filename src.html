@@ -261,7 +261,13 @@ function applyRebalance(cid,ci,idx,actualTo,extra){
 }
 
 /* ================= 일정(날짜 붙이기) ================= */
-const isOff=d=>DB.offs.find(o=>o.date===d&&o.kind==='off');
+/* 대한민국 공휴일(대체공휴일 포함) 2026~2028 — 법령·선거일 변경 시 직접 확인하세요 */
+const KR_HOL={'2026-01-01':'신정','2026-02-16':'설날 연휴','2026-02-17':'설날','2026-02-18':'설날 연휴','2026-03-01':'삼일절','2026-03-02':'삼일절 대체공휴일','2026-05-01':'근로자의 날','2026-05-05':'어린이날','2026-05-24':'부처님오신날','2026-05-25':'부처님오신날 대체공휴일','2026-06-03':'지방선거','2026-06-06':'현충일','2026-08-15':'광복절','2026-08-17':'광복절 대체공휴일','2026-09-24':'추석 연휴','2026-09-25':'추석','2026-09-26':'추석 연휴','2026-10-03':'개천절','2026-10-05':'개천절 대체공휴일','2026-10-09':'한글날','2026-12-25':'성탄절',
+'2027-01-01':'신정','2027-02-06':'설날 연휴','2027-02-07':'설날','2027-02-08':'설날 연휴','2027-02-09':'설날 대체공휴일','2027-03-01':'삼일절','2027-05-01':'근로자의 날','2027-05-05':'어린이날','2027-05-13':'부처님오신날','2027-06-06':'현충일','2027-08-15':'광복절','2027-08-16':'광복절 대체공휴일','2027-09-14':'추석 연휴','2027-09-15':'추석','2027-09-16':'추석 연휴','2027-10-03':'개천절','2027-10-04':'개천절 대체공휴일','2027-10-09':'한글날','2027-10-11':'한글날 대체공휴일','2027-12-25':'성탄절','2027-12-27':'성탄절 대체공휴일',
+'2028-01-01':'신정','2028-01-25':'설날 연휴','2028-01-26':'설날','2028-01-27':'설날 연휴','2028-03-01':'삼일절','2028-04-12':'국회의원선거','2028-05-01':'근로자의 날','2028-05-02':'부처님오신날','2028-05-05':'어린이날','2028-06-06':'현충일','2028-08-15':'광복절','2028-10-02':'추석 연휴','2028-10-03':'개천절·추석','2028-10-04':'추석 연휴','2028-10-05':'추석 대체공휴일','2028-10-09':'한글날','2028-12-25':'성탄절'};
+const holOn=()=>DB.hol!==false;
+const isOff=d=>{const o=DB.offs.find(o=>o.date===d);if(o)return o.kind==='off'?o:null;
+  if(holOn()&&KR_HOL[d]&&!(DB.holEx||[]).includes(d))return{date:d,kind:'off',title:KR_HOL[d],auto:true};return null};
 const isNoProg=d=>DB.offs.find(o=>o.date===d&&o.kind==='noprog');
 function schedule(cls,ci){
   const plan=planOf(cls.id,ci),co=cls.courses[ci];
@@ -305,7 +311,7 @@ const ROLES=['개념서','유형서','내신·종합서','기타'];
 const ROLEHINT={'개념서':'개념 설명 비중이 큰 교재다. 개념 설명 구간은 수업 시간이 많이 들고 과제는 적게 낸다.','유형서':'유형 문제 중심 교재다. 과제 비중이 높고, 고난도 유형이 끼면 그 회차는 진도를 줄인다.','내신·종합서':'시험 대비·종합 문제 중심 교재다. 빠르게 훑는 구간이 많다.','기타':'교재 성격은 내용을 보고 판단한다.'};
 function promptText(cls,ci){
   const co=cls.courses[ci],{n,all}=availCount(cls,co),dn=cls.days.map(i=>DOW[i]).join('·');
-  const offs=DB.offs.filter(o=>o.date>=cls.start&&o.date<=co.deadline).length;
+  let offs=0;for(let d=cls.start;d<=co.deadline;d=addD(d,1))if(cls.days.includes(dow(d))&&(isOff(d)||isNoProg(d)))offs++;
   return `너는 수학 학원 강사의 수업 계획 도우미야. 첨부한 교재 PDF를 읽고, 아래 조건에 맞는 [분량지도]와 [수업계획]을 만들어 줘.
 
 [반 정보]
@@ -865,6 +871,8 @@ function vSetup(){
       <label class="lb">여유 주 (기한 직전에 비워 두는 기간)</label><select onchange="cls_(this,'buffer',2)" style="margin-bottom:10px">${[0,1,2].map(n=>`<option value="${n}" ${(cls.buffer??1)===n?'selected':''}>${n?n+'주':'없음'}${n===1?' (기본)':''}</option>`).join('')}</select>
       ${cls.courses.map((co,i)=>{const r=availCount(cls,co);return`<div style="padding:8px 0;border-top:1px solid var(--line)"><span class="tag v">과정${i+1}</span> ${esc(co.name)}<div class="mute">기한 ${md(co.deadline)} → <b style="color:var(--ink)">${r.n}회</b> (전체 수업일 ${r.all}회)</div></div>`}).join('')}</div>
     <div class="card"><b>사전 설정 (전체 반 공통)</b><div class="mute" style="margin:4px 0 8px">휴원·공휴일은 수업일에서 빠지고, 평가일은 수업은 하되 진도가 없는 날이에요.</div>
+      <label style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><input type="checkbox" ${holOn()?'checked':''} onchange="setHol(this.checked)"><b>대한민국 공휴일 자동 제외</b></label>
+      ${holOn()?(()=>{const mx=cls.courses.reduce((m,c)=>c.deadline>m?c.deadline:m,cls.start),L=Object.keys(KR_HOL).filter(d=>d>=cls.start&&d<=mx&&cls.days.includes(dow(d)));return L.length?`<div style="max-height:150px;overflow:auto;margin-bottom:8px">${L.map(d=>{const ex=(DB.holEx||[]).includes(d);return`<div style="display:flex;gap:8px;align-items:center;padding:4px 0;border-top:1px solid var(--line)"><span class="tag ${ex?'w':'g'}">${ex?'수업함':'공휴일'}</span><b>${mdw(d)}</b><span class="mute" style="flex:1">${KR_HOL[d]}</span><button class="btn s" onclick="togHol('${d}')">${ex?'다시 제외':'이 날은 수업함'}</button></div>`}).join('')}</div>`:'<div class="mute" style="margin-bottom:8px">이 반 기간에 수업 요일과 겹치는 공휴일이 없어요.</div>'})():''}
       ${DB.offs.slice().sort((a,b)=>a.date<b.date?-1:1).map(o=>`<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)"><span class="tag ${o.kind==='off'?'g':'w'}">${o.kind==='off'?'휴원':'진도 없음'}</span><b>${mdw(o.date)}</b><span class="mute" style="flex:1">${esc(o.title)}</span><button class="btn s" onclick="delOff('${o.date}')">삭제</button></div>`).join('')||'<div class="mute">아직 없어요</div>'}
       <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap"><input type="date" id="od" value="${TODAY}"><select id="ok"><option value="off">휴원</option><option value="noprog">평가(진도 없음)</option></select><input id="ot" placeholder="이름" style="flex:1;min-width:80px"><button class="btn p s" onclick="addOff()">추가</button></div>
       <div class="mute" style="margin-top:8px">※ 사전 설정을 바꾸면 수업 횟수가 달라져요. 이미 만든 계획은 날짜만 다시 붙고, 회차 수는 그대로예요.</div></div></div>`;
@@ -926,6 +934,8 @@ function saveStudents(){
   save();render();toast(`${c.students.length}명 저장했어요`);
 }
 function addOff(){const d=document.getElementById('od').value;if(!d)return;DB.offs=DB.offs.filter(o=>o.date!==d);DB.offs.push({date:d,kind:document.getElementById('ok').value,title:document.getElementById('ot').value.trim()||'(이름 없음)'});save();render()}
+function setHol(on){DB.hol=on;save();render()}
+function togHol(d){DB.holEx=DB.holEx||[];const i=DB.holEx.indexOf(d);if(i>=0)DB.holEx.splice(i,1);else DB.holEx.push(d);save();render()}
 function delOff(d){DB.offs=DB.offs.filter(o=>o.date!==d);save();render()}
 
 /* ----- 백업 · 복원 ----- */

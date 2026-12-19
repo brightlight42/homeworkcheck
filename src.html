@@ -269,12 +269,15 @@ const holOn=()=>DB.hol!==false;
 const isOff=d=>{const o=DB.offs.find(o=>o.date===d);if(o)return o.kind==='off'?o:null;
   if(holOn()&&KR_HOL[d]&&!(DB.holEx||[]).includes(d))return{date:d,kind:'off',title:KR_HOL[d],auto:true};return null};
 const isNoProg=d=>DB.offs.find(o=>o.date===d&&o.kind==='noprog');
+const pStart=(cls,co)=>co.pstart&&co.pstart>cls.start?co.pstart:cls.start;
+const rangeTxt=co=>{const a=co.pfrom,b=co.pto;return a!=null&&b!=null?`p.${a}~${b}`:a!=null?`p.${a}~끝`:b!=null?`처음~p.${b}`:''};
+function nextLessonFrom(cls){for(let i=0;i<60;i++){const d=addD(TODAY,i);if(cls.days.includes(dow(d))&&!isOff(d))return d}return TODAY}
 function schedule(cls,ci){
   const plan=planOf(cls.id,ci),co=cls.courses[ci];
   if(!plan)return[];
   const dl=DB.delays[cls.id]||[],rows=[];let k=0;
   const lim=addD(co.deadline,150);
-  for(let d=cls.start;d<=lim;d=addD(d,1)){
+  for(let d=pStart(cls,co);d<=lim;d=addD(d,1)){
     if(!cls.days.includes(dow(d)))continue;
     if(isOff(d))continue;
     const over=d>co.deadline;
@@ -289,7 +292,7 @@ function schedule(cls,ci){
 }
 function availCount(cls,co){
   const cut=addD(co.deadline,-7*(cls.buffer??1));let n=0,all=0;
-  for(let d=cls.start;d<=co.deadline;d=addD(d,1)){
+  for(let d=pStart(cls,co);d<=co.deadline;d=addD(d,1)){
     if(!cls.days.includes(dow(d))||isOff(d))continue;
     all++;
     if(d<=cut&&!isNoProg(d))n++;
@@ -311,16 +314,21 @@ const ROLES=['개념서','유형서','내신·종합서','기타'];
 const ROLEHINT={'개념서':'개념 설명 비중이 큰 교재다. 개념 설명 구간은 수업 시간이 많이 들고 과제는 적게 낸다.','유형서':'유형 문제 중심 교재다. 과제 비중이 높고, 고난도 유형이 끼면 그 회차는 진도를 줄인다.','내신·종합서':'시험 대비·종합 문제 중심 교재다. 빠르게 훑는 구간이 많다.','기타':'교재 성격은 내용을 보고 판단한다.'};
 function promptText(cls,ci){
   const co=cls.courses[ci],{n,all}=availCount(cls,co),dn=cls.days.map(i=>DOW[i]).join('·');
-  let offs=0;for(let d=cls.start;d<=co.deadline;d=addD(d,1))if(cls.days.includes(dow(d))&&(isOff(d)||isNoProg(d)))offs++;
+  let offs=0;for(let d=pStart(cls,co);d<=co.deadline;d=addD(d,1))if(cls.days.includes(dow(d))&&(isOff(d)||isNoProg(d)))offs++;
   return `너는 수학 학원 강사의 수업 계획 도우미야. 첨부한 교재 PDF를 읽고, 아래 조건에 맞는 [분량지도]와 [수업계획]을 만들어 줘.
 
 [반 정보]
 - 반: ${cls.name} / 교재(과정): ${co.name} / 역할: ${co.role||'기타'}
 - 수업 요일: ${dn}
 - 이 교재 성격: ${ROLEHINT[co.role||'기타']}
-
+${rangeTxt(co)?`
+[진도 범위 — 이 쪽만 계획한다]
+- 계획할 범위: ${co.pfrom!=null&&co.pto!=null?`인쇄된 쪽 번호 p.${co.pfrom} ~ p.${co.pto}`:co.pfrom!=null?`인쇄된 쪽 번호 p.${co.pfrom}부터 교재 끝까지`:`교재 처음부터 인쇄된 쪽 번호 p.${co.pto}까지`}
+- ${co.pfrom!=null?`p.${co.pfrom} 앞은 이미 수업을 마쳤으니 분량지도와 수업계획에 넣지 마.`:''}${co.pto!=null?` p.${co.pto} 뒤는 이번 계획에서 다루지 않으니 넣지 마.`:''}
+- 범위 경계가 소단원 중간이면 그 소단원을 범위에 맞게 잘라서 써. 분량지도의 시작쪽·끝쪽도 이 범위 안이어야 해.
+`:''}
 [일정 — 앱이 계산한 값]
-- 시작일 ${cls.start} / 완료 기한 ${co.deadline}
+- 시작일 ${pStart(cls,co)}${pStart(cls,co)!==cls.start?' (이미 진행한 수업이 있어서 이 날부터 계획)':''} / 완료 기한 ${co.deadline}
 - 휴원·평가일(${offs}일)은 이미 제외했고, 기한 직전 ${cls.buffer??1}주는 여유 주로 비워 둠
 - 따라서 나눌 수업 횟수는 정확히 ${n}회 (전체 수업일 ${all}회 중)
 
@@ -342,7 +350,7 @@ function promptText(cls,ci){
 2. 한 회차에 서로 다른 대단원을 섞지 않는 걸 우선하고, 다음으로 소단원 경계를 지킨다.
 3. 개념 설명 비중이 큰 회차는 과제를 적게, 유형 중심 회차는 많게, 고난도 유형이 낀 회차는 진도와 과제를 모두 줄인다. 단원 종합 구간은 한 회차에 몰아서 빠르게 간다.
 4. 과제는 그 회차 진도 범위 안의 쪽으로, 다음 시간에 확인할 분량이다. 과제가 없으면 '-'.
-5. 진도 범위는 순서대로 이어지고 겹치지 않아야 하며, 분량지도의 모든 쪽이 빠짐없이 들어가야 한다.
+5. 진도 범위는 순서대로 이어지고 겹치지 않아야 하며, 분량지도의 모든 쪽이 빠짐없이 들어가야 한다.${rangeTxt(co)?' (위 [진도 범위] 밖의 쪽은 넣지 않는다)':''}
 6. 완료 기한을 넘기면 안 된다. 분량이 많으면 쉬운 구간(종합, 예제)을 합치고, 합친 곳을 마지막에 적어 줘.
 
 [출력 형식 — 코드블록 두 개]
@@ -391,12 +399,18 @@ function parseAI(text){
   });
   return{A,B,bad};
 }
-function checkAI(r,need){
+function checkAI(r,need,co){
   const{A,B}=r;const out={nA:A.length,nB:B.length,need,errs:[],warns:[]};
   if(!B.length){out.errs.push('수업계획 줄을 읽지 못했어요');return out}
   if(need!=null&&B.length!==need)out.errs.push(`회차 수가 ${B.length}회예요 (필요 ${need}회)`);
   let bad=0;B.forEach((x,i)=>{if(x.from>x.to||(i&&x.from<=B[i-1].to))bad++});
   if(bad)out.errs.push(`진도 쪽이 거꾸로이거나 겹치는 회차 ${bad}곳`);
+  if(co&&(co.pfrom!=null||co.pto!=null)){
+    const all=[...A,...B],lo=Math.min(...all.map(x=>x.from)),hi=Math.max(...all.map(x=>x.to));
+    if(co.pfrom!=null&&lo<co.pfrom)out.warns.push(`계획 범위(${rangeTxt(co)}) 앞의 쪽이 들어 있어요 (p.${lo}부터)`);
+    if(co.pto!=null&&hi>co.pto)out.warns.push(`계획 범위(${rangeTxt(co)}) 뒤의 쪽이 들어 있어요 (p.${hi}까지)`);
+    if(co.pfrom!=null&&lo>co.pfrom+3)out.warns.push(`계획이 p.${lo}부터 시작해요 (범위 시작 p.${co.pfrom})`);
+  }
   if(!A.length)out.warns.push('분량지도가 없어요. 자동 재분배는 쪽 수 기준이라 정확도가 낮아요');
   else{
     const pa=new Set();A.forEach(b=>{for(let p=b.from;p<=b.to;p++)pa.add(p)});
@@ -748,7 +762,7 @@ function vPlan(){
   if(!plan)return setBody(`<div style="margin-bottom:10px">${seg}</div><div class="card empty">${esc(co.name)}의 진도 계획이 아직 없어요.<br><br><button class="btn p" onclick="U.sc='${cls.id}';U.step=3;U.scourse=${ci};go('setup')">계획 만들기</button></div>`);
   const rows=schedule(cls,ci),done=plan.items.filter(i=>i.done).length,spare=rows.filter(r=>r.type==='spare').length,over=rows.filter(r=>r.over&&r.type==='lesson').length;
   const base=Math.max(0,(function(){let n=0;for(let d=addD(co.deadline,-7*(cls.buffer??1)+1);d<=co.deadline;d=addD(d,1))if(cls.days.includes(dow(d))&&!isOff(d))n++;return n})());
-  setBody(`<div style="display:flex;gap:12px;margin-bottom:10px;align-items:center;flex-wrap:wrap">${seg}<div style="flex:1;min-width:260px"><div style="display:flex;justify-content:space-between" class="mute"><span>${esc(co.name)} · ${done}/${plan.items.length}회차 확정 · 기한 ${md(co.deadline)}</span><span>여유 수업일 ${spare}회 (기본 ${base}회)</span></div><div class="bar"><i style="width:${plan.items.length?done/plan.items.length*100:0}%"></i></div></div></div>
+  setBody(`<div style="display:flex;gap:12px;margin-bottom:10px;align-items:center;flex-wrap:wrap">${seg}<div style="flex:1;min-width:260px"><div style="display:flex;justify-content:space-between" class="mute"><span>${esc(co.name)}${rangeTxt(co)?` (${rangeTxt(co)})`:''} · ${done}/${plan.items.length}회차 확정 · 기한 ${md(co.deadline)}</span><span>여유 수업일 ${spare}회 (기본 ${base}회)</span></div><div class="bar"><i style="width:${plan.items.length?done/plan.items.length*100:0}%"></i></div></div></div>
   ${over?`<div class="banner" style="background:var(--m2);border-color:#fca5a5;color:var(--m)">⚠ 연기·재분배 때문에 ${over}회가 완료 기한(${md(co.deadline)})을 넘어요.</div>`:''}
   <div class="tblwrap" style="max-height:calc(100dvh - 330px)"><table class="pt"><tr><th>날짜</th><th>회차</th><th>대단원 · 소단원</th><th>진도</th><th>과제</th><th>성격</th><th></th></tr>
   ${rows.map(r=>{
@@ -862,7 +876,9 @@ function vSetup(){
     <label class="lb">수업 시작일 (이 날부터 계획을 깔아요)</label><input type="date" value="${cls.start}" onchange="cls_(this,'start',1)" style="margin-bottom:12px">
     <label class="lb">과정 (한 수업에서 최대 3개)</label>
     ${cls.courses.map((c,i)=>`<div style="border:1px solid var(--line);border-radius:12px;padding:8px;margin-bottom:8px"><div style="display:flex;gap:6px;margin-bottom:6px"><span class="tag v" style="align-self:center">과정${i+1}</span><input value="${esc(c.name)}" placeholder="교재 이름" oninput="crs_(${i},'name',this.value)" style="flex:1;min-width:0"><input value="${esc(c.short||'')}" placeholder="짧은 이름" oninput="crs_(${i},'short',this.value)" style="width:90px">${cls.courses.length>1?`<button class="btn s d" onclick="delCourse(${i})">삭제</button>`:''}</div>
-    <div style="display:flex;gap:6px;align-items:center"><select onchange="crs_(${i},'role',this.value)">${ROLES.map(r=>`<option ${c.role===r?'selected':''}>${r}</option>`).join('')}</select><span class="mute">완료 기한</span><input type="date" value="${c.deadline}" onchange="crs_(${i},'deadline',this.value,1)"></div></div>`).join('')}
+    <div style="display:flex;gap:6px;align-items:center"><select onchange="crs_(${i},'role',this.value)">${ROLES.map(r=>`<option ${c.role===r?'selected':''}>${r}</option>`).join('')}</select><span class="mute">완료 기한</span><input type="date" value="${c.deadline}" onchange="crs_(${i},'deadline',this.value,1)"></div>
+    <div style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap"><span class="mute">계획할 쪽</span><input type="number" placeholder="처음" value="${c.pfrom??''}" onchange="crsN_(${i},'pfrom',this)" style="width:84px"><span>~</span><input type="number" placeholder="끝" value="${c.pto??''}" onchange="crsN_(${i},'pto',this)" style="width:84px"><span class="mute">계획 시작일</span><input type="date" value="${c.pstart||''}" onchange="crs_(${i},'pstart',this.value,1)"><button class="btn s" onclick="crs_(${i},'pstart',nextLessonFrom(clsOf(U.sc)),1)">오늘 이후 첫 수업일</button></div>
+    <div class="mute" style="margin-top:4px">이미 나간 교재면 나간 쪽 다음 쪽을 ‘처음’에 적고 계획 시작일을 정하세요. 비우면 책 처음~끝, 수업 시작일부터예요.${c.pstart&&c.pstart>cls.start?` <b style="color:var(--pri)">→ ${rangeTxt(c)||'전체'} · ${md(c.pstart)}부터</b>`:rangeTxt(c)?` <b style="color:var(--pri)">→ ${rangeTxt(c)}</b>`:''}</div></div>`).join('')}
     ${cls.courses.length<3?'<button class="btn s" onclick="addCourse()">+ 과정 추가</button>':''}
     <div style="margin-top:12px"><button class="btn d s" onclick="delClass()">이 반 삭제</button></div></div>
     <div class="card"><label class="lb">학생 명단 (한 줄에 한 명 · 복사해서 붙여넣기)</label><textarea id="stl" style="height:300px">${esc(cls.students.map(s=>s.name).join('\n'))}</textarea><div style="display:flex;gap:8px;align-items:center;margin-top:8px"><button class="btn p" onclick="saveStudents()">명단 저장</button><span class="mute">${cls.students.length}명 저장됨 · 이름을 지우면 그 학생 기록도 지워져요</span></div></div></div>`;
@@ -892,7 +908,7 @@ function vSetup(){
   setBody(h);
 }
 function valHTML(cls,need,has){
-  const r=parseAI(U.paste),c=checkAI(r,need),good=!c.errs.length&&c.nB>0;
+  const r=parseAI(U.paste),c=checkAI(r,need,cls.courses[U.scourse]),good=!c.errs.length&&c.nB>0;
   return`<b>검증</b><div style="margin:10px 0;display:grid;gap:8px">
     <div>${c.nB?'<span class="tag d">✓</span>':'<span class="tag g">–</span>'} 수업계획 <b>${c.nB}</b>회 읽음 / 필요 <b>${need}</b>회</div>
     <div>${c.nA?'<span class="tag d">✓</span>':'<span class="tag w">!</span>'} 분량지도 <b>${c.nA}</b>구간 읽음</div>
@@ -914,6 +930,7 @@ function newClass(){
   DB.classes.push(c);U.sc=c.id;U.cls=c.id;U.step=1;U.scourse=0;save();go('setup');
 }
 function cls_(el,f,mode){const c=clsOf(U.sc);c[f]=mode===2?+el.value:el.value;save();if(mode)render()}
+function crsN_(i,f,el){const v=num(el.value);clsOf(U.sc).courses[i][f]=v==null?null:v;save();render()}
 function crs_(i,f,v,rr){clsOf(U.sc).courses[i][f]=v;save();if(rr)render()}
 function togDay(i){const c=clsOf(U.sc);c.days=c.days.includes(i)?c.days.filter(x=>x!==i):[...c.days,i].sort();save();render()}
 function addCourse(){const c=clsOf(U.sc);c.courses.push({id:uid(),name:'교재 이름',short:'',role:'유형서',deadline:c.courses[0].deadline});save();render()}
@@ -940,7 +957,7 @@ function delOff(d){DB.offs=DB.offs.filter(o=>o.date!==d);save();render()}
 
 /* ----- 백업 · 복원 ----- */
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:type||'application/json'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
-function rosterObj(){return{schema:'hwnote-roster/1',exportedAt:new Date().toISOString(),classes:DB.classes.map(c=>({name:c.name,days:c.days,start:c.start,courses:c.courses.map(x=>({name:x.name,short:x.short||'',role:x.role||'',deadline:x.deadline})),students:c.students.map(s=>s.name)}))}}
+function rosterObj(){return{schema:'hwnote-roster/1',exportedAt:new Date().toISOString(),classes:DB.classes.map(c=>({name:c.name,days:c.days,start:c.start,courses:c.courses.map(x=>({name:x.name,short:x.short||'',role:x.role||'',deadline:x.deadline,pfrom:x.pfrom??null,pto:x.pto??null,pstart:x.pstart||''})),students:c.students.map(s=>s.name)}))}}
 function exportAll(){DB.lastBackup=TODAY;save();download(`hwnote-backup-${TODAY}.json`,JSON.stringify(DB));render();toast('전체 백업 파일을 내려받았어요')}
 function exportRoster(){download(`hwnote-roster-${TODAY}.json`,JSON.stringify(rosterObj(),null,1));toast('반·인원 파일을 내려받았어요')}
 function exportCSV(){const rows=['반,학생'];DB.classes.forEach(c=>c.students.forEach(s=>rows.push(`"${c.name.replace(/"/g,'""')}","${s.name.replace(/"/g,'""')}"`)));download(`hwnote-roster-${TODAY}.csv`,'\ufeff'+rows.join('\n'),'text/csv')}
@@ -950,7 +967,7 @@ function importText(text,mode){
     let nc=0,ns=0;
     o.classes.forEach(rc=>{
       let c=DB.classes.find(x=>x.name===rc.name);
-      if(!c){c={id:uid(),name:rc.name,days:rc.days||[],start:rc.start||monOf(TODAY),buffer:1,students:[],courses:(rc.courses||[]).map(x=>({id:uid(),name:x.name,short:x.short||'',role:x.role||'개념서',deadline:x.deadline||addD(monOf(TODAY),112)}))};if(!c.courses.length)c.courses=[{id:uid(),name:'교재 이름',short:'',role:'개념서',deadline:addD(monOf(TODAY),112)}];DB.classes.push(c);nc++}
+      if(!c){c={id:uid(),name:rc.name,days:rc.days||[],start:rc.start||monOf(TODAY),buffer:1,students:[],courses:(rc.courses||[]).map(x=>({id:uid(),name:x.name,short:x.short||'',role:x.role||'개념서',deadline:x.deadline||addD(monOf(TODAY),112),pfrom:x.pfrom??null,pto:x.pto??null,pstart:x.pstart||''}))};if(!c.courses.length)c.courses=[{id:uid(),name:'교재 이름',short:'',role:'개념서',deadline:addD(monOf(TODAY),112)}];DB.classes.push(c);nc++}
       (rc.students||[]).forEach(n=>{if(!c.students.find(s=>s.name===n)){c.students.push({id:uid(),name:n});ns++}});
     });
     save();render();toast(`반 ${nc}개, 학생 ${ns}명을 가져왔어요 (기존 데이터는 그대로)`);return;

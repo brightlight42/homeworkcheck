@@ -260,6 +260,49 @@ function applyRebalance(cid,ci,idx,actualTo,extra){
   return pv;
 }
 
+/* ===== 일정이 바뀐 뒤 남은 회차를 AI 없이 다시 나눔 ===== */
+function autoInfo(cls,ci){
+  const plan=planOf(cls.id,ci),co=cls.courses[ci];if(!plan)return null;
+  const li=plan.items.reduce((m,x,i)=>x.done?i:m,-1);
+  const cut=addD(co.deadline,-7*(cls.buffer??1));
+  const rows=schedule(cls,ci);
+  const slots=rows.filter(r=>(r.type==='lesson'?r.idx>li:r.type==='spare')&&r.date<=cut).length;
+  const model=pageModel(plan);
+  const last=li>=0?plan.items[li]:null;
+  let from=last?(last.actualTo!=null?last.actualTo:last.to)+1:(co.pfrom!=null?co.pfrom:(model[0]?model[0].p:1));
+  const rest=model.filter(x=>x.p>=from&&(co.pto==null||x.p<=co.pto));
+  return{li,slots,undone:plan.items.length-1-li,rest,from,model,cut,sp:rows.filter(r=>r.type==='spare'&&r.date<=cut).length};
+}
+function autoPreview(cls,ci,m){
+  const plan=planOf(cls.id,ci),a=autoInfo(cls,ci);
+  const n=Math.max(1,Math.min(m??a.slots,a.rest.length||1));
+  const items=splitPages(a.rest,n,plan.blocks).map(sl=>mkItem(sl,plan.blocks));
+  const old=plan.items.slice(a.li+1);
+  const avg=x=>x.length?x.reduce((s,it)=>s+sessW(it,a.model),0)/x.length:0;
+  const w0=avg(old),w1=avg(items);
+  return{items,a,n,diff:w0?Math.round((w1/w0-1)*100):0};
+}
+function autoApply(){
+  const cls=clsOf(U.cls),ci=U.ci,plan=planOf(cls.id,ci),m=(U.auto||{})[ci];
+  const pv=autoPreview(cls,ci,m);
+  if(!pv.items.length){toast('나눌 남은 쪽이 없어요');return}
+  if(!confirm(`확정된 ${pv.a.li+1}회 뒤를 p.${pv.a.from}부터 ${pv.items.length}회로 다시 나눌까요?`))return;
+  plan.items.splice(pv.a.li+1,plan.items.length,...pv.items);
+  if(U.auto)delete U.auto[ci];save();render();toast(`남은 ${pv.items.length}회를 다시 나눴어요`);
+}
+function setAutoN(ci,v){U.auto=U.auto||{};const n=parseInt(v);if(n>0)U.auto[ci]=n;else delete U.auto[ci];render()}
+function autoCard(cls,ci){
+  const a=autoInfo(cls,ci);if(!a)return'';
+  const mism=a.slots!==a.undone,m=(U.auto||{})[ci];
+  const pv=autoPreview(cls,ci,m);
+  const avg=pv.items.length?Math.round(pv.a.rest.length/pv.items.length*10)/10:0;
+  return`<div class="card" style="margin-top:12px;${mism?'border-color:var(--p)':''}"><b>남은 회차 자동 재분배 (AI 없이)</b>
+  <div class="mute" style="margin:4px 0 8px">휴원·공휴일·연기·기한·범위가 바뀌었을 때, 저장된 분량지도로 확정된 ${a.li+1}회 뒤를 다시 나눠요. ${mism?`<b style="color:var(--m)">지금 남은 수업칸은 ${a.slots}회인데 계획은 ${a.undone}회예요.</b>`:`수업칸 ${a.slots}회 = 계획 ${a.undone}회 (맞음)`}</div>
+  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">p.${a.from}${cls.courses[ci].pto!=null?'~'+cls.courses[ci].pto:'~끝'} (${a.rest.length}쪽) →
+  <input type="number" min="1" style="width:70px" value="${pv.n}" onchange="setAutoN(${ci},this.value)">회 <span class="mute">(기본=남은 수업칸 ${a.slots}회, 평균 ${avg}쪽/회${pv.diff?`, 기존 대비 ${pv.diff>0?'+':''}${pv.diff}%`:''})</span>
+  <button class="btn p" onclick="autoApply()">자동 재분배</button></div></div>`;
+}
+
 /* ================= 일정(날짜 붙이기) ================= */
 /* 대한민국 공휴일(대체공휴일 포함) 2026~2028 — 법령·선거일 변경 시 직접 확인하세요 */
 const KR_HOL={'2026-01-01':'신정','2026-02-16':'설날 연휴','2026-02-17':'설날','2026-02-18':'설날 연휴','2026-03-01':'삼일절','2026-03-02':'삼일절 대체공휴일','2026-05-01':'근로자의 날','2026-05-05':'어린이날','2026-05-24':'부처님오신날','2026-05-25':'부처님오신날 대체공휴일','2026-06-03':'지방선거','2026-06-06':'현충일','2026-08-15':'광복절','2026-08-17':'광복절 대체공휴일','2026-09-24':'추석 연휴','2026-09-25':'추석','2026-09-26':'추석 연휴','2026-10-03':'개천절','2026-10-05':'개천절 대체공휴일','2026-10-09':'한글날','2026-12-25':'성탄절',
@@ -772,7 +815,8 @@ function vPlan(){
     if(r.type==='delay')return`<tr class="dl${now}"><td>${mdw(r.date)}</td><td>–</td><td colspan="5">전체 연기 (진도 못 나감)</td></tr>`;
     return`<tr class="sp"><td>${mdw(r.date)}</td><td>–</td><td colspan="5">여유 주 (일정이 밀렸을 때 쓰는 칸)</td></tr>`;
   }).join('')}</table></div>
-  <div class="card" style="margin-top:12px"><b>AI 결과로 남은 회차 바꾸기</b> <span class="mute">(체크표에서 복사한 ‘다시 짜 달라’ 프롬프트의 결과)</span>
+  ${autoCard(cls,ci)}
+  <div class="card" style="margin-top:12px"><b>AI 결과로 남은 회차 바꾸기</b> <span class="mute">(선택 · 자동 재분배로 부족할 때만)</span> <span class="mute">(체크표에서 복사한 ‘다시 짜 달라’ 프롬프트의 결과)</span>
   <textarea style="height:90px;margin-top:8px" placeholder="회차|대단원|소단원|진도시작|진도끝|과제시작|과제끝|성격|난이도" oninput="U.replan=this.value">${esc(U.replan)}</textarea>
   <button class="btn" style="margin-top:8px" onclick="applyReplan()">남은 회차 교체</button></div>`);
 }

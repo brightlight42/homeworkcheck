@@ -994,7 +994,7 @@ function saveStudents(){
   removed.forEach(s=>Object.values(DB.recs[c.id]||{}).forEach(d=>delete d[s.id]));
   save();render();toast(`${c.students.length}명 저장했어요`);
 }
-function addOff(){const d=document.getElementById('od').value;if(!d)return;DB.offs=DB.offs.filter(o=>o.date!==d);DB.offs.push({date:d,kind:document.getElementById('ok').value,title:document.getElementById('ot').value.trim()||'(이름 없음)'});save();render()}
+function addOff(){const d=document.getElementById('od').value;if(!d)return;DB.offs=DB.offs.filter(o=>o.date!==d);DB.offs.push({date:d,kind:document.getElementById('ok').value,title:document.getElementById('ot').value.trim()||'(이름 없음)'});DB.offs.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);save();render()}
 function setHol(on){DB.hol=on;save();render()}
 function togHol(d){DB.holEx=DB.holEx||[];const i=DB.holEx.indexOf(d);if(i>=0)DB.holEx.splice(i,1);else DB.holEx.push(d);save();render()}
 function delOff(d){DB.offs=DB.offs.filter(o=>o.date!==d);save();render()}

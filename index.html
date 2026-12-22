@@ -198,7 +198,7 @@ const stuName=(cls,sid)=>(cls.students.find(s=>s.id===sid)||{}).name||'(삭제�
 
 /* ================= 상태(UI) ================= */
 const U={tab:'dash',period:'week',cls:null,date:TODAY,view:'tbl',ci:0,calMonth:TODAY.slice(0,7),pop:null,
-  oclass:null,ocourse:0,osel:[],nsel:null,nperiod:'week',encour:true,sc:null,step:1,scourse:0,paste:'',conf:{},replan:'',bkText:'',modal:null};
+  oclass:null,ocourse:0,osel:[],nsel:null,nperiod:'day',encour:true,sc:null,step:1,scourse:0,paste:'',conf:{},replan:'',bkText:'',modal:null};
 const NAV=[['dash','📊','대시보드'],['check','✅','체크표'],['wrong','🧮','오답 종합'],['notice','💬','톡방 공지'],['plan','🗓','계획표'],['setup','⚙️','초기 세팅'],['backup','💾','백업·복원']];
 function curCls(){if(!clsOf(U.cls))U.cls=DB.classes[0]?DB.classes[0].id:null;return clsOf(U.cls)}
 
@@ -478,6 +478,7 @@ function makePlanFrom(r){
 
 /* ================= 집계 ================= */
 function rangeOf(p){
+  if(p==='day')return[U.ndate||TODAY,U.ndate||TODAY];
   if(p==='week'){const m=monOf(TODAY);return[m,addD(m,5)]}
   if(p==='month'){const d=pd(TODAY);return[ds(new Date(d.getFullYear(),d.getMonth(),1)),ds(new Date(d.getFullYear(),d.getMonth()+1,0))]}
   return['2000-01-01','2099-12-31'];
@@ -746,7 +747,47 @@ function saveO(){DB.oassign[U.oclass]??={};DB.oassign[U.oclass][TODAY]=[...U.ose
 function clrO(){delete DB.oassign[U.oclass][TODAY];save();render()}
 
 /* ----- 톡방 공지 ----- */
+
+/* 일일 PT톡: 그날 수업 진도·확인 결과·다음 과제 */
+function nextLessonDate(cls,d){for(let i=1;i<=21;i++){const x=addD(d,i);if(cls.days.includes(dow(x))&&!isOff(x))return x}return null}
+function dayMsg(cls,s,withEnc){
+  const d=U.ndate||TODAY,multi=cls.courses.length>1,r=getRec(cls.id,d,s.id)||{bk:[],sg:[],op:null,gr:null,oset:null};
+  const note=((DB.dnote||{})[cls.id]||{})[d]||'';
+  const les=[],hw=[];
+  cls.courses.forEach((co,ci)=>{
+    if(!planOf(cls.id,ci))return;
+    const{now}=infoOn(cls,ci,d),nm=multi?(co.short||co.name)+' ':'';
+    if(!now)return;
+    if(now.type==='lesson'){les.push(`· ${nm}${now.item.label} (${pg(now.item.from,now.item.to)})`);if(now.item.hwFrom!=null)hw.push(`· ${nm}${pg(now.item.hwFrom,now.item.hwTo)}`)}
+    else if(now.type==='noprog')les.push(`· ${now.note} (진도 없음)`);
+    else if(now.type==='delay')les.push('· 오늘은 진도를 나가지 않았어요');
+  });
+  const ops=(DB.oassign[cls.id]&&DB.oassign[cls.id][d])||[];
+  if(ops.length)hw.push(`· 웁스 ${ops.join('·')}번`);
+  const prevD=prevLessonDate(cls,d),pops=(prevD&&DB.oassign[cls.id]&&DB.oassign[cls.id][prevD])||[];
+  const res=[];
+  cls.courses.forEach((_,i)=>{const nm=multi?`(${cls.courses[i].short||cls.courses[i].name})`:'';
+    if(r.bk[i]&&r.bk[i]!=='d')res.push(`· 교재${nm} ${r.bk[i]==='u'?'채점 안 함':BKL[r.bk[i]]}`);
+    if(r.sg[i]&&r.sg[i]!=='d')res.push(`· 시그니처${nm} ${STL[r.sg[i]]}`)});
+  if(r.op&&r.op!=='d'){const miss=pops.filter(n=>!(Array.isArray(r.oset)&&r.oset.includes(n)));res.push(`· 웁스 ${STL[r.op]}${miss.length?` (${miss.join('·')}번)`:''}`)}
+  if(r.gr&&r.gr!=='d')res.push(`· 그릿 ${STL[r.gr]}`);
+  const checked=r.bk.some(Boolean)||r.sg.some(Boolean)||r.op||r.gr;
+  const nx=nextLessonDate(cls,d);
+  let b=`[일일 안내 ${mdw(d)}]\n${s.name} 학생\n`;
+  if(les.length)b+=`\n■ 오늘 수업\n${les.join('\n')}\n`;
+  b+=`\n■ 오늘 과제 확인\n${!checked?'· 기록 없음':res.length?res.join('\n'):'· 모두 완료 ✅'}\n`;
+  if(res.length)b+='※ 미완료 항목은 다음 수업 전에 PT톡으로 사진을 보내 주세요.\n';
+  if(hw.length)b+=`\n■ 다음 시간까지 과제\n${hw.join('\n')}\n`;
+  if(nx)b+=`\n■ 다음 수업: ${mdw(nx)}\n`;
+  if(note)b+=`\n■ 전달 사항\n${note}\n`;
+  b=b.replace(/\n+$/,'');
+  if(withEnc)b+='\n\n'+(res.length?'못한 부분만 다음 시간에 같이 챙겨 봐요. 💪':checked?'오늘도 빠짐없이 해냈어요! 👏':'오늘도 수고했어요. 😊');
+  return b;
+}
+function setDnote(v){DB.dnote??={};DB.dnote[U.cls]??={};DB.dnote[U.cls][U.ndate]=v;save();const e=document.getElementById('dbub');if(e){const cls=clsOf(U.cls),cur=cls.students.find(x=>x.id===U.nsel);if(cur)e.innerHTML=bubble(dayMsg(cls,cur,U.encour))}}
+function setNdate(d){U.ndate=d;render()}
 function msgFor(cls,s,p,withEnc){
+  if(p==='day')return dayMsg(cls,s,withEnc);
   const[f,t]=rangeOf(p),st=statsFor(cls.id,s.id,f,t),multi=cls.courses.length>1;
   const title=p==='week'?`[주간 과제 안내 ${md(f)}~${md(t)}]`:p==='month'?`[${pd(TODAY).getMonth()+1}월 과제 현황]`:`[누적 과제 현황 ~${md(TODAY)}]`;
   const by={};st.list.forEach(x=>{const k=x.f+(x.i!=null?x.i:'')+x.v;(by[k]=by[k]||[]).push(x)});
@@ -771,23 +812,25 @@ function msgFor(cls,s,p,withEnc){
 function bubble(msg){if(U.encour){const i=msg.lastIndexOf('\n\n');if(i>0)return esc(msg.slice(0,i))+'<span class="enc">'+esc(msg.slice(i+2))+'</span>'}return esc(msg)}
 function vNotice(){
   const cls=curCls();
-  setTop(`<h2>톡방 공지</h2>${cls?clsChips('setCls',cls.id):''}<span class="sp"></span><div class="seg">${[['week','주'],['month','월'],['all','누적']].map(([k,n])=>`<button class="${U.nperiod===k?'on':''}" onclick="U.nperiod='${k}';render()">${n}</button>`).join('')}</div>`);
+  setTop(`<h2>톡방 공지</h2>${cls?clsChips('setCls',cls.id):''}<span class="sp"></span><div class="seg">${[['day','일일'],['week','주'],['month','월'],['all','누적']].map(([k,n])=>`<button class="${U.nperiod===k?'on':''}" onclick="U.nperiod='${k}';render()">${n}</button>`).join('')}</div>`);
   if(!cls)return setBody(noClass());
   if(!cls.students.length)return setBody('<div class="card empty">이 반에 학생이 없어요.</div>');
+  if(!U.ndate)U.ndate=(()=>{const w=weekDays(cls,TODAY).filter(x=>x<=TODAY);return w.length?w[w.length-1]:TODAY})();
   const p=U.nperiod,[f,t]=rangeOf(p);
   if(!U.nsel||!cls.students.find(s=>s.id===U.nsel))U.nsel=cls.students[0].id;
   const list=cls.students.map(s=>({s,st:statsFor(cls.id,s.id,f,t)}));
   const cur=cls.students.find(s=>s.id===U.nsel),msg=msgFor(cls,cur,p,U.encour);
-  setBody(`<div style="display:grid;grid-template-columns:250px 1fr;gap:16px">
+  const dayBar=p==='day'?`<div class="card" style="margin-bottom:12px"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><b>날짜</b>${weekDays(cls,U.ndate).map(x=>`<button class="chip ${x===U.ndate?'on':''}" onclick="setNdate('${x}')">${mdw(x)}</button>`).join('')}<input type="date" value="${U.ndate}" onchange="setNdate(this.value)"><button class="btn s" onclick="setNdate(addD(monOf(U.ndate),-7))">‹ 지난 주</button></div><textarea style="height:60px;margin-top:8px;width:100%" placeholder="이 날 전체에게 전할 말 (선택) — 예: 다음 시간 단원평가 있어요" oninput="setDnote(this.value)">${esc(((DB.dnote||{})[cls.id]||{})[U.ndate]||'')}</textarea></div>`:'';
+  setBody(`${dayBar}<div style="display:grid;grid-template-columns:250px 1fr;gap:16px">
   <div class="card" style="padding:10px"><div class="mute" style="padding:4px 8px">학생별로 한 통씩 (${cls.students.length}명)</div>${list.map(r=>`<div class="stu ${U.nsel===r.s.id?'on':''}" onclick="U.nsel='${r.s.id}';render()"><b>${esc(r.s.name)}</b><span class="sp"></span>${r.st.total?`<span class="tag ${r.st.total>=4?'m':'w'}">${r.st.total}</span>`:'<span class="tag d">완료</span>'}</div>`).join('')}</div>
   <div style="display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap">
-   <div class="phone"><div class="hd">${esc(cls.name)} 학부모 톡방 (미리보기)</div><div class="bubble">${bubble(msg)}</div></div>
+   <div class="phone"><div class="hd">${esc(cls.name)} 학부모 톡방 (미리보기)</div><div class="bubble" id="dbub">${bubble(msg)}</div></div>
    <div style="flex:1;min-width:240px"><div class="card"><b>보내기</b><div style="display:grid;gap:10px;margin-top:10px">
      <label style="display:flex;align-items:center;gap:8px;font-size:15px"><input type="checkbox" ${U.encour?'checked':''} onchange="U.encour=this.checked;render()" style="width:20px;height:20px"> 격려 문구 포함</label>
      <button class="btn p" onclick="cpOne()">${esc(cur.name)} 글 복사</button>
      <button class="btn" onclick="cpAll()">${cls.students.length}명 전체 복사</button>
      <div class="mute">앱이 톡으로 직접 보내지는 않아요. 복사해서 붙여넣어요. 전체 복사는 학생 글 사이에 ‘=====’가 들어가요.</div></div></div>
-     <div class="card"><b>이 글의 규칙</b><div class="mute" style="margin-top:6px">· 기록에 있는 사실만 써요<br>· 주간은 날짜까지, 월·누적은 횟수만<br>· 웁스는 지정 번호도 같이<br>· 결석은 따로 구분하지 않아요 (미완료로 일원화)</div></div></div></div></div>`);
+     <div class="card"><b>이 글의 규칙</b><div class="mute" style="margin-top:6px">· 기록에 있는 사실만 써요<br>· 일일은 그날 진도·확인 결과·다음 과제까지, 주간은 날짜까지, 월·누적은 횟수만<br>· 웁스는 지정 번호도 같이<br>· 결석은 따로 구분하지 않아요 (미완료로 일원화)</div></div></div></div></div>`);
 }
 function cpOne(){const cls=clsOf(U.cls),s=cls.students.find(x=>x.id===U.nsel);copy(msgFor(cls,s,U.nperiod,U.encour),`${s.name} 글을 복사했어요`)}
 function cpAll(){const cls=clsOf(U.cls);copy(cls.students.map(s=>msgFor(cls,s,U.nperiod,U.encour)).join('\n\n=====\n\n'),'전체를 복사했어요')}

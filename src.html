@@ -530,7 +530,7 @@ function vDash(){
   const needBk=!DB.lastBackup||(pd(TODAY)-pd(DB.lastBackup))/864e5>=7;
   setBody(`${needBk?`<div class="banner">💾 백업한 지 ${DB.lastBackup?'일주일이 넘었어요':'아직 없어요'}. 브라우저 데이터는 지워질 수 있으니 <a href="#" onclick="go('backup');return false"><b>백업</b></a>해 두세요.</div>`:''}
   <div class="kpi"><div class="card"><span class="mute">미완료 학생</span><b>${kS}<small class="u">명</small></b></div><div class="card"><span class="mute">교재 미완료</span><b style="color:var(--w)">${kB}<small class="u">건</small></b></div><div class="card"><span class="mute">시그니처·웁스·그릿 미완료</span><b style="color:var(--m)">${kO}<small class="u">건</small></b></div></div>
-  <div class="grid2">${per.map(({c,rows,ok})=>`<div class="card cls"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b class="ttl" style="font-size:19px">${esc(c.name)}</b><span class="mute">${c.students.length}명 · ${c.days.map(d=>DOW[d]).join('·')}</span><span class="sp"></span><button class="btn s" onclick="U.cls='${c.id}';U.nsel=null;U.nperiod=U.period;go('notice')">공지 만들기 →</button></div>
+  <div class="grid2">${per.map(({c,rows,ok})=>`<div class="card cls"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b class="ttl" style="font-size:19px">${esc(c.name)}</b><span class="mute">${c.students.length}명 · ${c.days.map(d=>DOW[d]).join('·')}</span><span class="sp"></span><button class="btn s" onclick="U.cls='${c.id}';U.nsel=null;U.nperiod=U.period==='month'?'week':U.period;go('notice')">공지 만들기 →</button></div>
   <table><tr><th>학생</th><th>교재</th><th>시그니처</th><th>웁스</th><th>그릿</th></tr>
   ${rows.slice(0,8).map(r=>`<tr><td><b>${esc(r.s.name)}</b></td><td>${pills(r.st.bk,'bk')}</td><td>${pills(r.st.sg,'st')}</td><td>${pills(r.st.op,'st')}</td><td>${pills(r.st.gr,'st')}</td></tr>`).join('')||'<tr><td colspan="5" class="mute">기록된 미완료가 없어요 🎉</td></tr>'}
   </table><div class="mute" style="margin-top:6px">${rows.length>8?`외 ${rows.length-8}명 · `:''}미완료 없음 ${ok}명</div></div>`).join('')}</div>`);
@@ -785,7 +785,7 @@ function setNdate(d){U.ndate=d;render()}
 function msgFor(cls,s,p,withEnc){
   if(p==='day')return dayMsg(cls,s,withEnc);
   const[f,t]=rangeOf(p),st=statsFor(cls.id,s.id,f,t),multi=cls.courses.length>1;
-  const title=p==='week'?`[주간 과제 안내 ${md(f)}~${md(t)}]`:p==='month'?`[${pd(TODAY).getMonth()+1}월 과제 현황]`:`[누적 과제 현황 ~${md(TODAY)}]`;
+  const title=p==='week'?`[주간 과제 안내 ${md(f)}~${md(t)}]`:`[누적 과제 현황 ~${md(TODAY)}]`;
   const by={};st.list.forEach(x=>{const k=x.f+(x.i!=null?x.i:'')+x.v;(by[k]=by[k]||[]).push(x)});
   const lines=[];
   [['bk','교재',['u','f','x'],LBL.bk],['sg','시그니처',['w','m'],LBL.st],['op','웁스',['w','m'],LBL.st],['gr','그릿',['w','m'],LBL.st]].forEach(([fk,label,vs,lb])=>{
@@ -808,7 +808,7 @@ function msgFor(cls,s,p,withEnc){
 function bubble(msg){if(U.encour){const i=msg.lastIndexOf('\n\n');if(i>0)return esc(msg.slice(0,i))+'<span class="enc">'+esc(msg.slice(i+2))+'</span>'}return esc(msg)}
 function vNotice(){
   const cls=curCls();
-  setTop(`<h2>톡방 공지</h2>${cls?clsChips('setCls',cls.id):''}<span class="sp"></span><div class="seg">${[['day','일일'],['week','주'],['month','월'],['all','누적']].map(([k,n])=>`<button class="${U.nperiod===k?'on':''}" onclick="U.nperiod='${k}';render()">${n}</button>`).join('')}</div>`);
+  setTop(`<h2>톡방 공지</h2>${cls?clsChips('setCls',cls.id):''}<span class="sp"></span><div class="seg">${[['day','일일'],['week','주간'],['all','누적']].map(([k,n])=>`<button class="${U.nperiod===k?'on':''}" onclick="U.nperiod='${k}';render()">${n}</button>`).join('')}</div>`);
   if(!cls)return setBody(noClass());
   if(!cls.students.length)return setBody('<div class="card empty">이 반에 학생이 없어요.</div>');
   if(!U.ndate)U.ndate=(()=>{const w=weekDays(cls,TODAY).filter(x=>x<=TODAY);return w.length?w[w.length-1]:TODAY})();
@@ -826,7 +826,7 @@ function vNotice(){
      <button class="btn p" onclick="cpOne()">${esc(cur.name)} 글 복사</button>
      <button class="btn" onclick="cpAll()">${cls.students.length}명 전체 복사</button>
      <div class="mute">앱이 톡으로 직접 보내지는 않아요. 복사해서 붙여넣어요. 전체 복사는 학생 글 사이에 ‘=====’가 들어가요.</div></div></div>
-     <div class="card"><b>이 글의 규칙</b><div class="mute" style="margin-top:6px">· 기록에 있는 사실만 써요<br>· 일일은 그날 진도·확인 결과·다음 과제까지, 주간은 날짜까지, 월·누적은 횟수만<br>· 웁스는 지정 번호도 같이<br>· 결석은 따로 구분하지 않아요 (미완료로 일원화)</div></div></div></div></div>`);
+     <div class="card"><b>이 글의 규칙</b><div class="mute" style="margin-top:6px">· 기록에 있는 사실만 써요<br>· 일일은 그날 진도·확인 결과·다음 과제까지, 주간은 날짜까지, 누적은 횟수만<br>· 웁스는 지정 번호도 같이<br>· 결석은 따로 구분하지 않아요 (미완료로 일원화)</div></div></div></div></div>`);
 }
 function cpOne(){const cls=clsOf(U.cls),s=cls.students.find(x=>x.id===U.nsel);copy(msgFor(cls,s,U.nperiod,U.encour),`${s.name} 글을 복사했어요`)}
 function cpAll(){const cls=clsOf(U.cls);copy(cls.students.map(s=>msgFor(cls,s,U.nperiod,U.encour)).join('\n\n=====\n\n'),'전체를 복사했어요')}

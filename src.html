@@ -1129,7 +1129,7 @@ function syncText(){return{off:'저장: 이 기기 브라우저',out:'저장: �
 function syncPaint(){const e=document.getElementById('syft');if(e)e.textContent=syncText();const c=document.getElementById('sycd');if(c)c.innerHTML=syncCard()}
 function syncErr(e){
   const c=(e&&e.code)||'';console.warn('sync',c,e&&e.message);
-  if(c.includes('permission-denied'))return'서버가 이 계정을 막았어요. Firestore 규칙에 적은 지메일과 로그인한 계정이 같은지 확인해 주세요.';
+  if(c.includes('permission-denied'))return'서버가 이 계정을 막았어요. 앱 관리자에게 Firestore 규칙을 확인해 달라고 해 주세요.';
   if(c.includes('unauthorized-domain'))return'Firebase의 승인된 도메인에 이 사이트 주소가 없어요.';
   if(c.includes('popup-blocked'))return'로그인 창이 막혔어요. 브라우저의 팝업 차단을 풀고 다시 눌러 주세요.';
   if(c.includes('unavailable')||c.includes('network'))return'인터넷 연결을 확인해 주세요.';
@@ -1237,7 +1237,7 @@ addEventListener('offline',()=>{if(SY.ready)syncState('wait')});
 addEventListener('online',()=>{if(SY.user&&!SY.ready&&!SY.pick)syncUser(SY.user);else if(SY.ready)syncState(SY.cached?'load':'on')});
 function syncCard(){
   const h='<h3>기기 연동 (태블릿 ↔ PC)</h3>',er=SY.err?`<div style="color:var(--m);margin:8px 0">${esc(SY.err)}</div>`:'';
-  if(!SY.user)return h+`<div class="mute" style="margin-bottom:10px">같은 구글 계정으로 로그인한 기기끼리 기록이 바로 맞춰져요. 기록은 선생님의 Firebase에 저장돼요.</div>${er}<button class="btn p" onclick="syncLogin()">구글로 로그인</button>`;
+  if(!SY.user)return h+`<div class="mute" style="margin-bottom:10px">구글 계정으로 로그인하면 태블릿과 PC의 기록이 바로 맞춰져요. 처음이면 자동으로 가입돼요. 기록은 계정마다 따로, 앱 관리자의 Firebase 서버에 저장돼요.</div>${er}<button class="btn p" onclick="syncLogin()">구글로 가입 · 로그인</button>`;
   return h+`<div><b>${esc(syncText())}</b> <span class="mute">${esc(SY.user.email||'')}</span></div>${er}<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${SY.st==='pick'?'<button class="btn p" onclick="syncAsk()">기준 기록 고르기</button>':''}${SY.st==='err'?'<button class="btn p" onclick="syncUser(SY.user)">다시 연결</button>':''}<button class="btn" onclick="syncLogout()">연동 끄기</button></div>`;
 }
 

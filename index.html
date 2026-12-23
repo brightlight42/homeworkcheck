@@ -232,6 +232,28 @@ function splitPages(pages,m,blocks){
   const out=[];let s=0;[...cuts,pages.length].forEach(c=>{out.push(pages.slice(s,c));s=c});
   return out.filter(x=>x.length);
 }
+/* 이어 붙은 소단원 이름을 짧게: 개념 번호끼리, 유형 번호끼리 묶는다 */
+function labelParts(label){
+  const c=[],t=[],rest=[];let con=false,bas=false;
+  label.split(' + ').forEach(x=>{
+    let m;
+    if(m=x.match(/^(\d+-\d+)(?:\s*~\s*(\d+-\d+))?/)){c.push(m[1],m[2]||m[1]);if(/기본 문제/.test(x))bas=true;if(!/^\S+ 기본 문제/.test(x))con=true}
+    else if(m=x.match(/^유형\s*(\d+)(?:\s*~\s*(\d*))?/))t.push(m[1],m[2]===undefined?m[1]:m[2]);
+    else rest.push(x);
+  });
+  const rg=a=>a[0]===a[a.length-1]?a[0]:a[0]+'~'+a[a.length-1];
+  return{code:c.length?rg(c):'',con:c.length?[con&&'개념',bas&&'기본 문제'].filter(Boolean).join('·'):'',type:t.length?'유형 '+rg(t):'',rest:rest.length>2?[`${rest[0]} 외 ${rest.length-1}개`]:rest};
+}
+function shortLabel(label){if(!label.includes(' + '))return label;const p=labelParts(label);return[p.code&&`${p.code} ${p.con}`,p.type,...p.rest].filter(Boolean).join(' + ')}
+/* 예전에 길게 저장된 회차 이름도 화면에서는 짧게 */
+const lab=it=>it.label.length>60&&it.label.split(' + ').length>2?shortLabel(it.label):it.label;
+/* 학부모 안내용: 단원 이름 + 개념·유형 번호 */
+function noticeLabel(it){
+  const dae=String(it.dae||'').replace(/^(\d+|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩIVX]+)[.\s]\s*/,'').trim();
+  let l=it.label;
+  if(l.includes(' + ')){const p=labelParts(l);l=[p.con.includes('개념')?'개념':p.con,p.type,...p.rest].filter(Boolean).join(', ')}
+  return dae&&!l.includes(dae)?`${dae}: ${l}`:l;
+}
 function mkItem(sl,blocks){
   const first=blocks[sl[0].bi],last=blocks[sl[sl.length-1].bi];
   const names=[];sl.forEach(x=>{const n=blocks[x.bi].sub;if(!names.includes(n))names.push(n)});
@@ -240,9 +262,11 @@ function mkItem(sl,blocks){
   else{if(startsMid)names[0]+=' (이어서)';if(endsMid)names[names.length-1]+=' (일부)'}
   const kw={},lw={};sl.forEach(x=>{const b=blocks[x.bi];kw[b.kind]=(kw[b.kind]||0)+x.w;lw[b.lv]=(lw[b.lv]||0)+x.w});
   const top=o=>Object.entries(o).sort((a,b)=>b[1]-a[1])[0][0];
-  const hs=sl.reduce((a,x)=>a+x.hw,0),hl=hs>=0.5?Math.max(1,Math.round(hs)):0;
-  return{dae:first.dae,label:names.join(' + '),from:sl[0].p,to:sl[sl.length-1].p,kind:top(kw),lv:top(lw),
-    hwFrom:hl?sl[0].p:null,hwTo:hl?sl[Math.min(hl,sl.length)-1].p:null,done:false}
+  const hs=sl.reduce((a,x)=>a+x.hw,0),hl=hs>=0.5?Math.min(sl.length,Math.max(1,Math.round(hs))):0;
+  /* 과제는 개념 설명 쪽을 피해 과제비율이 가장 높은 연속 구간으로 */
+  let h0=0,hb=-1;for(let i=0;hl&&i+hl<=sl.length;i++){const v=sl.slice(i,i+hl).reduce((a,x)=>a+x.hw,0);if(v>hb+1e-9){hb=v;h0=i}}
+  return{dae:first.dae,label:shortLabel(names.join(' + ')),from:sl[0].p,to:sl[sl.length-1].p,kind:top(kw),lv:top(lw),
+    hwFrom:hl?sl[h0].p:null,hwTo:hl?sl[h0+hl-1].p:null,done:false}
 }
 const sessW=(it,model)=>model.filter(x=>x.p>=it.from&&x.p<=it.to).reduce((a,x)=>a+x.w,0);
 /* 오늘(idx)까지 확정 → 뒤 회차를 새로 나눈 결과(적용 안 함) */
@@ -561,8 +585,8 @@ function vCheck(){
   const nums=(prevD&&DB.oassign[cls.id]&&DB.oassign[cls.id][prevD])||[];
   const info=cls.courses.map((co,ci)=>{
     const{now,prev}=infoOn(cls,ci,d);
-    const nowT=!planOf(cls.id,ci)?'<span class="mute">계획 없음</span>':!now?'-':now.type==='lesson'?`<b>${esc(now.item.label)}</b> ${pg(now.item.from,now.item.to)}${now.item.hwFrom?` · 오늘 낼 과제 <b>${pg(now.item.hwFrom,now.item.hwTo)}</b>`:''}`:now.type==='noprog'?`<b>${esc(now.note)}</b> (진도 없음)`:now.type==='delay'?'<b>전체 연기</b> (진도 없음)':'여유 주';
-    const prevT=prev?`<b>${esc(prev.item.label)}</b> ${pg(prev.item.from,prev.item.to)}${prev.item.hwFrom?` · 채점할 과제 <b>${pg(prev.item.hwFrom,prev.item.hwTo)}</b>`:''}`:'-';
+    const nowT=!planOf(cls.id,ci)?'<span class="mute">계획 없음</span>':!now?'-':now.type==='lesson'?`<b>${esc(lab(now.item))}</b> ${pg(now.item.from,now.item.to)}${now.item.hwFrom?` · 오늘 낼 과제 <b>${pg(now.item.hwFrom,now.item.hwTo)}</b>`:''}`:now.type==='noprog'?`<b>${esc(now.note)}</b> (진도 없음)`:now.type==='delay'?'<b>전체 연기</b> (진도 없음)':'여유 주';
+    const prevT=prev?`<b>${esc(lab(prev.item))}</b> ${pg(prev.item.from,prev.item.to)}${prev.item.hwFrom?` · 채점할 과제 <b>${pg(prev.item.hwFrom,prev.item.hwTo)}</b>`:''}`:'-';
     return`<div class="ccol"><span class="mute">${cls.courses.length>1?`과정${ci+1} · `:''}${esc(co.name)}</span><br><span class="mute">지난 시간</span> ${prevT}<br><span class="mute">이번 시간</span> ${nowT}</div>`;
   }).join('');
   const nc=cls.courses.length,cw=nc>2?84:96,colw=nc*2*cw+176+104+cw;
@@ -624,7 +648,7 @@ function confirmPanel(cls,d){
     if(diff!==0||c.extra){
       const r=previewRebalance(cls.id,ci,now.idx,c.to,c.extra);
       pv=`<div class="card" style="background:#f8fafc;margin:8px 0 0"><b>미리보기</b> <span class="mute">남은 ${r.oldCount}회 → ${r.items.length}회 · p.${c.to+1}~${r.left??'끝'}</span> ${r.done?'<span class="tag d">교재 끝!</span>':`<span class="tag ${Math.abs(r.diff)>25?'w':'g'}">회차 평균 분량 ${r.diff>0?'+':''}${r.diff}%</span>`}
-      <div class="mute" style="margin-top:4px">${r.items.slice(0,3).map(x=>`${esc(x.label)} ${pg(x.from,x.to)}`).join(' / ')}${r.items.length>3?' …':''}</div></div>`;
+      <div class="mute" style="margin-top:4px">${r.items.slice(0,3).map(x=>`${esc(lab(x))} ${pg(x.from,x.to)}`).join(' / ')}${r.items.length>3?' …':''}</div></div>`;
     }
     return`<div style="padding:10px 0;border-top:1px solid var(--line)"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>${cls.courses.length>1?`과정${ci+1} · `:''}${esc(co.short||co.name)}</b><span class="mute">계획 ${pg(it.from,it.to)}</span>
       <span class="sp"></span>${status}${it.done?'<span class="tag g">확정됨</span>':''}
@@ -706,7 +730,7 @@ function popHTML(cls,ci,r,col,rowi){
   let h='';
   if(r.type==='lesson'){
     const it=r.item;
-    h=`<b>${mdw(r.date)} · ${r.no}회차</b><br><span class="k">대단원</span> ${esc(it.dae)}<br><span class="k">소단원</span> ${esc(it.label)}<br><span class="k">진도</span> <b>${pg(it.from,it.to)}</b><br><span class="k">과제</span> ${it.hwFrom?`<b>${pg(it.hwFrom,it.hwTo)}</b>`:'없음'}<br><span class="k">성격</span> ${it.kind} · 난이도 ${it.lv}<br>${it.done?`<span style="color:#86efac">✓ 확정${it.actualTo!=null&&it.actualTo!==it.to?` (실제 ~p.${it.actualTo})`:''}</span>`:r.date<=TODAY?'<span style="color:#fca5a5">! 아직 진도 미확정</span>':'<span class="k">예정</span>'}${r.over?'<br><span style="color:#fca5a5">⚠ 완료 기한을 넘어요</span>':''}`;
+    h=`<b>${mdw(r.date)} · ${r.no}회차</b><br><span class="k">대단원</span> ${esc(it.dae)}<br><span class="k">소단원</span> ${esc(lab(it))}<br><span class="k">진도</span> <b>${pg(it.from,it.to)}</b><br><span class="k">과제</span> ${it.hwFrom?`<b>${pg(it.hwFrom,it.hwTo)}</b>`:'없음'}<br><span class="k">성격</span> ${it.kind} · 난이도 ${it.lv}<br>${it.done?`<span style="color:#86efac">✓ 확정${it.actualTo!=null&&it.actualTo!==it.to?` (실제 ~p.${it.actualTo})`:''}</span>`:r.date<=TODAY?'<span style="color:#fca5a5">! 아직 진도 미확정</span>':'<span class="k">예정</span>'}${r.over?'<br><span style="color:#fca5a5">⚠ 완료 기한을 넘어요</span>':''}`;
   }else if(r.type==='noprog')h=`<b>${mdw(r.date)}</b><br>${esc(r.note)} · 수업은 하지만 진도 없음`;
   else if(r.type==='delay')h=`<b>${mdw(r.date)}</b><br>전체 연기 (진도 못 나감)`;
   else h=`<b>${mdw(r.date)}</b><br>여유 주 · 일정이 밀렸을 때 쓰는 칸`;
@@ -759,7 +783,7 @@ function dayMsg(cls,s,withEnc){
     if(!planOf(cls.id,ci))return;
     const{now}=infoOn(cls,ci,d),nm=multi?(co.short||co.name)+' ':'';
     if(!now)return;
-    if(now.type==='lesson'){les.push(`· ${nm}${now.item.label} (${pg(now.item.from,now.item.to)})`);if(now.item.hwFrom!=null)hw.push(`· ${nm}${pg(now.item.hwFrom,now.item.hwTo)}`)}
+    if(now.type==='lesson'){les.push(`· ${nm}${noticeLabel(now.item)} (${pg(now.item.from,now.item.to)})`);if(now.item.hwFrom!=null)hw.push(`· ${nm}${pg(now.item.hwFrom,now.item.hwTo)}`)}
     else if(now.type==='noprog')les.push(`· ${now.note} (진도 없음)`);
     else if(now.type==='delay')les.push('· 오늘은 진도를 나가지 않았어요');
   });
@@ -858,7 +882,7 @@ function vPlan(){
   <div class="tblwrap" style="max-height:calc(100dvh - 330px)"><table class="pt"><tr><th>날짜</th><th>회차</th><th>대단원 · 소단원</th><th>진도</th><th>과제</th><th>성격</th><th></th></tr>
   ${rows.map(r=>{
     const now=r.date===TODAY?' now':'';
-    if(r.type==='lesson'){const it=r.item;return`<tr class="${(it.done?'dn':'')+(r.over?' ov':'')+now}"><td>${mdw(r.date)}</td><td>${r.no}</td><td><span class="mute">${esc(it.dae)}</span><br>${esc(it.label)}</td><td>${pg(it.from,it.to)}${it.done&&it.actualTo!=null&&it.actualTo!==it.to?`<br><span class="tag u">실제 ~${it.actualTo}</span>`:''}</td><td>${it.hwFrom?pg(it.hwFrom,it.hwTo):'<span class="mute">-</span>'}</td><td><span class="tag ${KCOL[it.kind]||'g'}">${it.kind}</span> <span class="mute">${it.lv}</span></td><td><button class="btn s" onclick="editItem(${ci},${r.idx})">수정</button></td></tr>`}
+    if(r.type==='lesson'){const it=r.item;return`<tr class="${(it.done?'dn':'')+(r.over?' ov':'')+now}"><td>${mdw(r.date)}</td><td>${r.no}</td><td><span class="mute">${esc(it.dae)}</span><br>${esc(lab(it))}</td><td>${pg(it.from,it.to)}${it.done&&it.actualTo!=null&&it.actualTo!==it.to?`<br><span class="tag u">실제 ~${it.actualTo}</span>`:''}</td><td>${it.hwFrom?pg(it.hwFrom,it.hwTo):'<span class="mute">-</span>'}</td><td><span class="tag ${KCOL[it.kind]||'g'}">${it.kind}</span> <span class="mute">${it.lv}</span></td><td><button class="btn s" onclick="editItem(${ci},${r.idx})">수정</button></td></tr>`}
     if(r.type==='noprog')return`<tr class="np${now}"><td>${mdw(r.date)}</td><td>–</td><td colspan="5">${esc(r.note)} · 수업은 하지만 진도 없음</td></tr>`;
     if(r.type==='delay')return`<tr class="dl${now}"><td>${mdw(r.date)}</td><td>–</td><td colspan="5">전체 연기 (진도 못 나감)</td></tr>`;
     return`<tr class="sp"><td>${mdw(r.date)}</td><td>–</td><td colspan="5">여유 주 (일정이 밀렸을 때 쓰는 칸)</td></tr>`;
@@ -910,7 +934,7 @@ function formRows(cls,ci){
     if(off){out.push({date:d,a:esc(off.title&&off.title!=='(이름 없음)'?off.title:'휴 일'),b:''});continue}
     const r=map[d];
     if(!r){const np=isNoProg(d);out.push({date:d,a:np?esc(np.title||'평가'):'',b:''});continue}
-    if(r.type==='lesson')out.push({date:d,a:`<span class="fl">${esc(r.item.label)}</span><span class="fp">${pg(r.item.from,r.item.to)}</span>`,b:r.item.hwFrom!=null?pg(r.item.hwFrom,r.item.hwTo):''});
+    if(r.type==='lesson')out.push({date:d,a:`<span class="fl">${esc(lab(r.item))}</span><span class="fp">${pg(r.item.from,r.item.to)}</span>`,b:r.item.hwFrom!=null?pg(r.item.hwFrom,r.item.hwTo):''});
     else if(r.type==='noprog')out.push({date:d,a:esc(r.note),b:''});
     else if(r.type==='delay')out.push({date:d,a:'전체 연기',b:''});
     else out.push({date:d,a:'',b:''});

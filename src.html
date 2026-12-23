@@ -1086,7 +1086,7 @@ function resetAll(){if(confirm(`${SY.user?'연동된 모든 기기의':'이 기�
 /* ================= 기기 연동 (Firebase) =================
    DB를 작은 조각(문서 → 칸)으로 펼쳐 users/{uid}/d 에 저장한다.
    base = 마지막으로 서버와 맞춘 조각들의 해시. 이것과 비교해 바뀐 칸만 올리고 받는다. */
-const FBCFG=null;
+const FBCFG={apiKey:'AIzaSyB1yoi2vbETjyRxWjH6QqsdW5TbN0oMxEM',authDomain:'homeworkcheck-62567.firebaseapp.com',projectId:'homeworkcheck-62567',appId:'1:82581929486:web:21c661ce07212d5259065f'}; /* 공개되어도 되는 연결 주소. 기록은 Firestore 규칙이 지킨다 */
 const SK='hwnote-sync-v1',LOCAL_ONLY=['v','lastBackup'],BY_CLASS=['oassign','owrong','ohist','dnote'];
 const SY={st:'off',user:null,base:{},err:'',m:null,db:null,auth:null,unsub:null,cached:true,busy:0,pick:null,tm:null,late:false};
 const hsh=s=>{let a=0xdeadbeef,b=0x41c6ce57;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677)}a=Math.imul(a^a>>>16,2246822507)^Math.imul(b^b>>>13,3266489909);b=Math.imul(b^b>>>16,2246822507)^Math.imul(a^a>>>13,3266489909);return(4294967296*(2097151&b)+(a>>>0)).toString(36)};

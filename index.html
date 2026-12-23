@@ -91,7 +91,7 @@ small.u{font:14px 'JGulim',sans-serif;margin-left:2px;color:var(--mute)}
 pre.pr{background:#0f172a;color:#e2e8f0;border-radius:14px;padding:14px;font:12.5px/1.6 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;margin:0;max-height:440px;overflow:auto}
 .pt{width:100%;border-collapse:collapse}
 .pt td,.pt th{padding:7px 10px;border-bottom:1px solid var(--line);font-size:14px;text-align:left}
-.pt th{font-size:12px;color:var(--mute);background:#f8fafc;position:sticky;top:0}
+.pt th{font-size:12px;color:var(--mute);background:#f8fafc;position:sticky;top:0;z-index:1}
 .pt tr.off td{background:#f1f5f9;color:#94a3b8}.pt tr.np td{background:var(--w2);color:var(--w)}.pt tr.dl td{background:var(--m2);color:var(--m)}.pt tr.sp td{background:var(--pri2);color:var(--pri)}.pt tr.now td{outline:2px solid var(--vio);outline-offset:-2px}.pt tr.dn td{color:#94a3b8}.pt tr.ov td{background:var(--m2);color:var(--m)}
 .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:12px 22px;border-radius:99px;font-size:14px;z-index:90;max-width:80vw;text-align:center}
 .banner{background:var(--w2);border:1px solid #fcd34d;color:var(--w);border-radius:12px;padding:10px 14px;margin-bottom:10px;font-size:14px}
@@ -268,11 +268,8 @@ function mkItem(sl,blocks){
   else{if(startsMid)names[0]+=' (이어서)';if(endsMid)names[names.length-1]+=' (일부)'}
   const kw={},lw={};sl.forEach(x=>{const b=blocks[x.bi];kw[b.kind]=(kw[b.kind]||0)+x.w;lw[b.lv]=(lw[b.lv]||0)+x.w});
   const top=o=>Object.entries(o).sort((a,b)=>b[1]-a[1])[0][0];
-  const hs=sl.reduce((a,x)=>a+x.hw,0),hl=hs>=0.5?Math.min(sl.length,Math.max(1,Math.round(hs))):0;
-  /* 과제는 개념 설명 쪽을 피해 과제비율이 가장 높은 연속 구간으로 */
-  let h0=0,hb=-1;for(let i=0;hl&&i+hl<=sl.length;i++){const v=sl.slice(i,i+hl).reduce((a,x)=>a+x.hw,0);if(v>hb+1e-9){hb=v;h0=i}}
   return{dae:first.dae,label:shortLabel(names.join(' + ')),from:sl[0].p,to:sl[sl.length-1].p,kind:top(kw),lv:top(lw),
-    hwFrom:hl?sl[h0].p:null,hwTo:hl?sl[h0+hl-1].p:null,done:false}
+    hwFrom:sl[0].p,hwTo:sl[sl.length-1].p,done:false}   /* 과제는 진도와 같은 쪽 */
 }
 const sessW=(it,model)=>model.filter(x=>x.p>=it.from&&x.p<=it.to).reduce((a,x)=>a+x.w,0);
 /* 오늘(idx)까지 확정 → 뒤 회차를 새로 나눈 결과(적용 안 함) */
@@ -389,7 +386,7 @@ function infoOn(cls,ci,date){
 
 /* ================= AI 프롬프트 · 결과 읽기 ================= */
 const ROLES=['개념서','유형서','내신·종합서','기타'];
-const ROLEHINT={'개념서':'개념 설명 비중이 큰 교재다. 개념 설명 구간은 수업 시간이 많이 들고 과제는 적게 낸다.','유형서':'유형 문제 중심 교재다. 과제 비중이 높고, 고난도 유형이 끼면 그 회차는 진도를 줄인다.','내신·종합서':'시험 대비·종합 문제 중심 교재다. 빠르게 훑는 구간이 많다.','기타':'교재 성격은 내용을 보고 판단한다.'};
+const ROLEHINT={'개념서':'개념 설명 비중이 큰 교재다. 개념 설명 구간은 수업 시간이 많이 든다.','유형서':'유형 문제 중심 교재다. 고난도 유형이 끼면 그 회차는 진도를 줄인다.','내신·종합서':'시험 대비·종합 문제 중심 교재다. 빠르게 훑는 구간이 많다.','기타':'교재 성격은 내용을 보고 판단한다.'};
 function promptText(cls,ci){
   const co=cls.courses[ci],{n,all}=availCount(cls,co),dn=cls.days.map(i=>DOW[i]).join('·');
   let offs=0;for(let d=pStart(cls,co);d<=co.deadline;d=addD(d,1))if(cls.days.includes(dow(d))&&(isOff(d)||isNoProg(d)))offs++;
@@ -419,15 +416,14 @@ ${rangeTxt(co)?`
 - 난이도: 상 / 중 / 하
 - 수업가중치: 이 구간 한 쪽을 수업에서 다루는 데 드는 시간의 상대값. 기본 예제 1쪽 = 1.0.
   개념 설명 1.3~2.0 / 예제 1.0 / 일반 유형 0.7~0.9 / 고난도 유형 1.2~2.0 / 단원 종합 0.4~0.6 (빨리 진행)
-- 과제비율: 그 구간의 쪽을 과제로 내는 비율 0~1.
-  개념 설명 0~0.3 (설명 수업에는 과제를 많이 못 낸다) / 유형 0.8~1.0 / 고난도 0.3~0.6 / 종합 1.0
+- 과제비율: 모든 구간에 1을 적는다. (수업한 쪽을 그대로 과제로 낸다)
 이 값은 나중에 진도가 바뀔 때 앱이 계획을 다시 나누는 기준이니 구간끼리 일관되게 매겨 줘.
 
 [3단계 — 수업계획 작성] 정확히 ${n}회.
 1. 회차마다 수업가중치 합계가 비슷하도록(±20%) 나눈다. 쪽수를 똑같이 나누지 않는다.
 2. 한 회차에 서로 다른 대단원을 섞지 않는 걸 우선하고, 다음으로 소단원 경계를 지킨다.
-3. 개념 설명 비중이 큰 회차는 과제를 적게, 유형 중심 회차는 많게, 고난도 유형이 낀 회차는 진도와 과제를 모두 줄인다. 단원 종합 구간은 한 회차에 몰아서 빠르게 간다.
-4. 과제는 그 회차 진도 범위 안의 쪽으로, 다음 시간에 확인할 분량이다. 과제가 없으면 '-'.
+3. 개념 설명 비중이 크거나 고난도 유형이 낀 회차는 진도 쪽수를 줄이고, 쉬운 유형 회차는 늘린다. 단원 종합 구간은 한 회차에 몰아서 빠르게 간다.
+4. 과제는 그 회차 진도와 완전히 똑같은 쪽이다. 과제시작 = 진도시작, 과제끝 = 진도끝으로 적고, 개념 회차도 예외 없이 줄이거나 비우지 않는다.
 5. 진도 범위는 순서대로 이어지고 겹치지 않아야 하며, 분량지도의 모든 쪽이 빠짐없이 들어가야 한다.${rangeTxt(co)?' (위 [진도 범위] 밖의 쪽은 넣지 않는다)':''}
 6. 완료 기한을 넘기면 안 된다. 분량이 많으면 쉬운 구간(종합, 예제)을 합치고, 합친 곳을 마지막에 적어 줘.
 
@@ -452,7 +448,7 @@ function replanPrompt(cls,ci,pv,actualTo){
 
 [교재] ${co.name} / 완료 기한 ${co.deadline}
 [상황] 현재 p.${actualTo}까지 진행. 남은 쪽을 정확히 ${pv.oldCount+(U.conf[ci]&&U.conf[ci].extra?1:0)}회로 나눈다.
-[규칙] 쪽수 균등 분할 금지, 아래 분량지도의 성격·난이도·수업가중치 기준으로 회차 분량을 비슷하게(±20%). 한 회차에 다른 대단원을 섞지 않는 걸 우선, 다음으로 소단원 경계. 개념 회차는 과제 적게, 유형 회차는 많게, 고난도는 진도·과제 모두 줄임. 종합 구간은 빠르게.
+[규칙] 쪽수 균등 분할 금지, 아래 분량지도의 성격·난이도·수업가중치 기준으로 회차 분량을 비슷하게(±20%). 한 회차에 다른 대단원을 섞지 않는 걸 우선, 다음으로 소단원 경계. 개념·고난도 회차는 진도 쪽수를 줄임. 과제는 그 회차 진도와 완전히 똑같은 쪽(과제시작 = 진도시작, 과제끝 = 진도끝). 종합 구간은 빠르게.
 
 [남은 분량지도]
 ${A}
@@ -468,8 +464,7 @@ function parseAI(text){
     const c=l.split('|').map(x=>x.trim());
     if(c[0]==='회차'||c[0]==='대단원'||/^[-—=]+$/.test(c[0]))return;
     if(/^\d+$/.test(c[0])&&c.length>=9&&num(c[3])!=null&&num(c[4])!=null){
-      const hf=num(c[5]),ht=num(c[6]);
-      B.push({no:+c[0],dae:c[1],label:c[2],from:num(c[3]),to:num(c[4]),hwFrom:c[5]==='-'?null:hf,hwTo:c[6]==='-'?null:ht,kind:KDEF[c[7]]?c[7]:'유형',lv:['상','중','하'].includes(c[8])?c[8]:'중',done:false});
+      B.push({no:+c[0],dae:c[1],label:c[2],from:num(c[3]),to:num(c[4]),hwFrom:num(c[3]),hwTo:num(c[4]),kind:KDEF[c[7]]?c[7]:'유형',lv:['상','중','하'].includes(c[8])?c[8]:'중',done:false});
     }else if(c.length>=8&&num(c[2])!=null&&num(c[3])!=null){
       const kind=KDEF[c[4]]?c[4]:'유형',w=parseFloat(c[6]),h=parseFloat(c[7]);
       A.push({dae:c[0],sub:c[1],from:num(c[2]),to:num(c[3]),kind,lv:['상','중','하'].includes(c[5])?c[5]:'중',w:isNaN(w)?KDEF[kind].w:w,hw:isNaN(h)?KDEF[kind].hw:Math.min(1,Math.max(0,h))});
@@ -502,9 +497,21 @@ function checkAI(r,need,co){
 }
 function makePlanFrom(r){
   let blocks=r.A.slice();
-  if(!blocks.length)blocks=r.B.map(b=>({dae:b.dae,sub:b.label,from:b.from,to:b.to,kind:b.kind,lv:b.lv,w:1,hw:b.hwFrom?Math.min(1,(b.hwTo-b.hwFrom+1)/(b.to-b.from+1)):0}));
+  if(!blocks.length)blocks=r.B.map(b=>({dae:b.dae,sub:b.label,from:b.from,to:b.to,kind:b.kind,lv:b.lv,w:1,hw:1}));
   blocks.sort((a,b)=>a.from-b.from);
-  return{blocks,items:r.B.map(b=>({dae:b.dae,label:b.label,from:b.from,to:b.to,kind:b.kind,lv:b.lv,hwFrom:b.hwFrom,hwTo:b.hwTo,done:false})),created:TODAY};
+  return{blocks,items:r.B.map(b=>({dae:b.dae,label:b.label,from:b.from,to:b.to,kind:b.kind,lv:b.lv,hwFrom:b.hwFrom,hwTo:b.hwTo,done:false})),created:TODAY,hwSame:true};
+}
+/* 예전 방식(과제를 진도보다 적게)으로 저장된 계획을 한 번만 '과제 = 진도'로 맞춘다.
+   마지막 확정 회차(지금 내준 과제)부터 바꾸고, 그 앞의 지난 회차와 이후 직접 고친 값은 그대로 둔다 */
+function fixHw(o){
+  const ps=Object.values(o.plans||{}).filter(p=>p&&p.items&&!p.hwSame);if(!ps.length)return false;
+  if(o===DB){try{localStorage.setItem('hwnote-before-hwsame',JSON.stringify(o))}catch(e){}}
+  ps.forEach(p=>{
+    const li=p.items.reduce((m,x,i)=>x.done?i:m,0);
+    p.items.forEach((x,i)=>{if(i>=li){x.hwFrom=x.from;x.hwTo=x.done&&x.actualTo!=null?x.actualTo:x.to}});
+    p.hwSame=true;
+  });
+  return true;
 }
 
 /* ================= 집계 ================= */
@@ -516,10 +523,11 @@ function rangeOf(p){
 }
 const PNAME=()=>{const w=rangeOf('week');return{week:`이번 주 (${md(w[0])}~${md(w[1])})`,month:`이번 달 (${pd(TODAY).getMonth()+1}월)`,all:'누적 전체'}};
 function statsFor(cid,sid,from,to){
-  const o={bk:{u:0,f:0,x:0},sg:{w:0,m:0},op:{w:0,m:0},gr:{w:0,m:0},list:[],total:0};
+  const o={bk:{u:0,f:0,x:0},sg:{w:0,m:0},op:{w:0,m:0},gr:{w:0,m:0},list:[],total:0,n:0};   /* n: 빈칸을 뺀, 실제로 체크한 칸 수 */
   const days=DB.recs[cid]||{};
   Object.keys(days).sort().forEach(d=>{
     if(d<from||d>to)return;const r=days[d][sid];if(!r)return;
+    o.n+=[...(r.bk||[]),...(r.sg||[]),r.op,r.gr].filter(Boolean).length;
     (r.bk||[]).forEach((v,i)=>{if(v&&v!=='d'){o.bk[v]++;o.list.push({d,f:'bk',i,v})}});
     (r.sg||[]).forEach((v,i)=>{if(v&&v!=='d'){o.sg[v]++;o.list.push({d,f:'sg',i,v})}});
     if(r.op&&r.op!=='d'){o.op[r.op]++;o.list.push({d,f:'op',v:r.op})}
@@ -560,15 +568,15 @@ function vDash(){
   const per=DB.classes.map(c=>{
     const rows=c.students.map(s=>({s,st:statsFor(c.id,s.id,f,t)}));
     rows.forEach(r=>{if(r.st.total)kS++;kB+=r.st.bk.u+r.st.bk.f+r.st.bk.x;kO+=r.st.sg.w+r.st.sg.m+r.st.op.w+r.st.op.m+r.st.gr.w+r.st.gr.m});
-    return{c,rows:rows.filter(r=>r.st.total).sort((a,b)=>b.st.total-a.st.total),ok:rows.filter(r=>!r.st.total).length};
+    return{c,rows:rows.filter(r=>r.st.total).sort((a,b)=>b.st.total-a.st.total),ok:rows.filter(r=>r.st.n&&!r.st.total).length,no:rows.filter(r=>!r.st.n).length};
   });
   const needBk=!DB.lastBackup||(pd(TODAY)-pd(DB.lastBackup))/864e5>=7;
   setBody(`${needBk?`<div class="banner">💾 백업한 지 ${DB.lastBackup?'일주일이 넘었어요':'아직 없어요'}. 브라우저 데이터는 지워질 수 있으니 <a href="#" onclick="go('backup');return false"><b>백업</b></a>해 두세요.</div>`:''}
   <div class="kpi"><div class="card"><span class="mute">미완료 학생</span><b>${kS}<small class="u">명</small></b></div><div class="card"><span class="mute">교재 미완료</span><b style="color:var(--w)">${kB}<small class="u">건</small></b></div><div class="card"><span class="mute">시그니처·웁스·그릿 미완료</span><b style="color:var(--m)">${kO}<small class="u">건</small></b></div></div>
-  <div class="grid2">${per.map(({c,rows,ok})=>`<div class="card cls"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b class="ttl" style="font-size:19px">${esc(c.name)}</b><span class="mute">${c.students.length}명 · ${c.days.map(d=>DOW[d]).join('·')}</span><span class="sp"></span><button class="btn s" onclick="U.cls='${c.id}';U.nsel=null;U.nperiod=U.period==='month'?'week':U.period;go('notice')">공지 만들기 →</button></div>
+  <div class="grid2">${per.map(({c,rows,ok,no})=>`<div class="card cls"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b class="ttl" style="font-size:19px">${esc(c.name)}</b><span class="mute">${c.students.length}명 · ${c.days.map(d=>DOW[d]).join('·')}</span><span class="sp"></span><button class="btn s" onclick="U.cls='${c.id}';U.nsel=null;U.nperiod=U.period==='month'?'week':U.period;go('notice')">공지 만들기 →</button></div>
   <table><tr><th>학생</th><th>교재</th><th>시그니처</th><th>웁스</th><th>그릿</th></tr>
   ${rows.slice(0,8).map(r=>`<tr><td><b>${esc(r.s.name)}</b></td><td>${pills(r.st.bk,'bk')}</td><td>${pills(r.st.sg,'st')}</td><td>${pills(r.st.op,'st')}</td><td>${pills(r.st.gr,'st')}</td></tr>`).join('')||'<tr><td colspan="5" class="mute">기록된 미완료가 없어요 🎉</td></tr>'}
-  </table><div class="mute" style="margin-top:6px">${rows.length>8?`외 ${rows.length-8}명 · `:''}미완료 없음 ${ok}명</div></div>`).join('')}</div>`);
+  </table><div class="mute" style="margin-top:6px">${rows.length>8?`외 ${rows.length-8}명 · `:''}미완료 없음 ${ok}명${no?` · 기록 없음 ${no}명`:''}</div></div>`).join('')}</div>`);
 }
 function setP(p){U.period=p;render()}
 
@@ -595,27 +603,36 @@ function vCheck(){
     const prevT=prev?`<b>${esc(lab(prev.item))}</b> ${pg(prev.item.from,prev.item.to)}${prev.item.hwFrom?` · 채점할 과제 <b>${pg(prev.item.hwFrom,prev.item.hwTo)}</b>`:''}`:'-';
     return`<div class="ccol"><span class="mute">${cls.courses.length>1?`과정${ci+1} · `:''}${esc(co.name)}</span><br><span class="mute">지난 시간</span> ${prevT}<br><span class="mute">이번 시간</span> ${nowT}</div>`;
   }).join('');
-  const nc=cls.courses.length,cw=nc>2?84:96,colw=nc*2*cw+176+104+cw;
+  const nc=cls.courses.length,cw=nc>2?84:96,colw=nc*2*cw+226+104+cw;
   const head1=`<tr><th class="nm" rowspan="2">학생</th>${cls.courses.map((co,i)=>`<th colspan="2">${nc>1?`과정${i+1} · `:''}${esc(co.short||co.name)}</th>`).join('')}<th rowspan="2">웁스 ${prevD?`<span class="tag v">${mdw(prevD)} 지정</span>`:''}</th><th rowspan="2">그릿</th></tr>`;
   const head2=`<tr>${cls.courses.map(()=>'<th>교재</th><th>시그니처</th>').join('')}</tr>`;
   const rows=cls.students.map(s=>{
     const r=getRec(cls.id,d,s.id)||{bk:[],sg:[],op:null,gr:null,oset:null};
     return`<tr><td class="nm">${esc(s.name)}</td>${cls.courses.map((_,i)=>`<td>${cell(s.id,'bk',i,r.bk[i])}</td><td>${cell(s.id,'sg',i,r.sg[i])}</td>`).join('')}
-    <td>${nums.length?`<div style="display:flex;gap:4px;justify-content:center">${nums.map(n=>`<button class="nb ${Array.isArray(r.oset)&&r.oset.includes(n)?'on':''}" onclick="togO('${s.id}',${n})">${n}</button>`).join('')}</div>`:'<span class="mute">지정 없음</span>'}</td>
+    <td>${nums.length?`<div style="display:flex;gap:4px;justify-content:center">${nums.map(n=>`<button class="nb ${Array.isArray(r.oset)&&r.oset.includes(n)?'on':''}" onclick="togO('${s.id}',${n})">${n}</button>`).join('')}<button class="cell ${r.op||'n'}" style="width:58px;font-size:13px" onclick="cycO('${s.id}')">${r.op?STL[r.op]:'–'}</button></div>`:'<span class="mute">지정 없음</span>'}</td>
     <td>${cell(s.id,'gr',0,r.gr)}</td></tr>`;
   }).join('');
   setBody(`${nav}${dl?'<div class="banner">⚠ 이 날은 <b>전체 연기</b> 처리됐어요. 진도 계획이 한 회차씩 뒤로 밀렸어요.</div>':''}
   ${hasPlan?'':`<div class="banner">진도 계획이 아직 없어요. <a href="#" onclick="go('setup');return false"><b>초기 세팅</b></a>에서 AI 결과를 붙여넣어 주세요.</div>`}
   <div class="card common" style="grid-template-columns:repeat(${nc},1fr)">${info}</div>
-  <div class="tblwrap"><table class="ck" style="min-width:${colw}px"><colgroup><col style="width:104px">${cls.courses.map(()=>`<col style="width:${cw}px"><col style="width:${cw}px">`).join('')}<col style="width:176px"><col style="width:${cw}px"></colgroup><thead>${head1}${head2}</thead><tbody>${rows}</tbody></table></div>
-  <div style="display:flex;gap:10px;align-items:center;margin:10px 0;flex-wrap:wrap"><span class="mute" style="flex:1;min-width:300px">교재는 눌러서 완료 → 미채점 → 오답수정 → 미실시, 시그니처·그릿은 완료 → 미흡 → 미제출 순서로 바뀌어요. 웁스는 번호를 눌러 켜요.</span><button class="btn" onclick="fillBlank()">빈 칸 전부 완료로</button><button class="btn w" style="white-space:nowrap" onclick="delay()">진도 못 나감 → 전체 연기</button></div>
+  <div class="tblwrap"><table class="ck" style="min-width:${colw}px"><colgroup><col style="width:104px">${cls.courses.map(()=>`<col style="width:${cw}px"><col style="width:${cw}px">`).join('')}<col style="width:226px"><col style="width:${cw}px"></colgroup><thead>${head1}${head2}</thead><tbody>${rows}</tbody></table></div>
+  <div style="display:flex;gap:10px;align-items:center;margin:10px 0;flex-wrap:wrap"><span class="mute" style="flex:1;min-width:300px">교재는 눌러서 완료 → 미채점 → 오답수정 → 미실시 → 빈칸, 시그니처·그릿은 완료 → 미흡 → 미제출 → 빈칸 순서로 바뀌어요. 웁스는 해 온 번호를 켜고, 옆 칸을 누르면 미제출이나 빈칸이 돼요. <b>빈칸(–)은 기록과 통계에서 빠져요.</b></span><button class="btn" onclick="fillBlank()">빈 칸 전부 완료로</button><button class="btn w" style="white-space:nowrap" onclick="delay()">진도 못 나감 → 전체 연기</button></div>
   ${confirmPanel(cls,d)}`);
 }
 function cell(sid,f,i,v){const k=v||'n';const lb=f==='bk'?BKL:STL;return`<button class="cell ${k}" onclick="cyc('${sid}','${f}',${i})">${v?lb[v]:'–'}</button>`}
 function cyc(sid,f,i){
   const r=ensureRec(U.cls,U.date,sid),arr=f==='bk'?BK:ST;
-  const cur=f==='gr'?r.gr:r[f][i],nx=cur==null?'d':arr[(arr.indexOf(cur)+1)%arr.length];
-  if(f==='gr')r.gr=nx;else r[f][i]=nx;save();render();
+  const cur=f==='gr'?r.gr:r[f][i],nx=cur==null?'d':arr[arr.indexOf(cur)+1]??null;   /* 마지막 다음은 빈칸 = 기록 안 함 */
+  if(f==='gr')r.gr=nx;else r[f][i]=nx;dropBlank(U.cls,U.date,sid);save();render();
+}
+/* 모두 빈칸이면 그 학생의 그날 기록 자체를 지운다 */
+const hasChk=r=>r.bk.some(Boolean)||r.sg.some(Boolean)||!!r.op||!!r.gr;
+function dropBlank(cid,d,sid){const r=getRec(cid,d,sid);if(r&&!hasChk(r))delete DB.recs[cid][d][sid]}
+/* 웁스 상태 칸: 빈칸 → 미제출 → 빈칸, 번호를 켠 상태에서 누르면 빈칸 */
+function cycO(sid){
+  const r=ensureRec(U.cls,U.date,sid);
+  if(r.op){r.op=null;r.oset=null}else{r.op='m';r.oset=[]}
+  dropBlank(U.cls,U.date,sid);save();render();
 }
 function togO(sid,n){
   const cls=clsOf(U.cls),r=ensureRec(U.cls,U.date,sid),pdte=prevLessonDate(cls,U.date),nums=DB.oassign[cls.id][pdte]||[];
@@ -673,6 +690,7 @@ function confExtra(ci,v){const cls=clsOf(U.cls),{now}=infoOn(cls,ci,U.date);conf
 function applyConf(ci){
   const cls=clsOf(U.cls),{now}=infoOn(cls,ci,U.date),c=confState(ci,now),it=now.item;
   const diff=c.to-it.to;
+  if(it.hwFrom===it.from&&(it.hwTo===it.to||it.hwTo===it.actualTo))it.hwTo=c.to;   /* 실제 나간 데까지가 과제 */
   if(diff!==0||c.extra){applyRebalance(cls.id,ci,now.idx,c.to,c.extra);it.actualTo=c.to}
   else it.actualTo=it.to;
   it.done=true;delete U.conf[U.cls+'|'+U.date+'|'+ci];save();render();toast(diff||c.extra?'확정하고 뒤 계획을 다시 나눴어요':'오늘 진도를 확정했어요');
@@ -803,7 +821,7 @@ function dayMsg(cls,s,withEnc){
     if(r.sg[i]&&r.sg[i]!=='d')res.push(`· 시그니처${nm} ${STL[r.sg[i]]}`)});
   if(r.op&&r.op!=='d'){const miss=pops.filter(n=>!(Array.isArray(r.oset)&&r.oset.includes(n)));res.push(`· 웁스 ${STL[r.op]}${miss.length?` (${miss.join('·')}번)`:''}`)}
   if(r.gr&&r.gr!=='d')res.push(`· 그릿 ${STL[r.gr]}`);
-  const checked=r.bk.some(Boolean)||r.sg.some(Boolean)||r.op||r.gr;
+  const checked=hasChk(r);
   const nx=nextLessonDate(cls,d);
   let b=`[일일 과제 현황 ${mdw(d)}]\n${s.name} 학생\n`;
   if(U.dfull&&les.length)b+=`\n■ 오늘 수업\n${les.join('\n')}\n`;
@@ -837,8 +855,8 @@ function msgFor(cls,s,p,withEnc){
     }));
   });
   let body=`${title}\n${s.name} 학생\n\n■ 과제 확인\n`;
-  body+=lines.length?lines.join('\n')+'\n\n※ 미완료 항목은 다음 수업 전에 PT톡으로 사진을 보내 주세요.':'· 모든 과제 완료 ✅';
-  if(withEnc)body+='\n\n'+(lines.length?'꾸준히 해 오고 있어서 든든해요 😊 못한 부분만 다음 시간에 같이 챙겨 봐요. 💪':'빠짐없이 해냈어요! 👏 이 페이스 그대로 가요.');
+  body+=lines.length?lines.join('\n')+'\n\n※ 미완료 항목은 다음 수업 전에 PT톡으로 사진을 보내 주세요.':st.n?'· 모든 과제 완료 ✅':'· 기록 없음';
+  if(withEnc)body+='\n\n'+(lines.length?'꾸준히 해 오고 있어서 든든해요 😊 못한 부분만 다음 시간에 같이 챙겨 봐요. 💪':st.n?'빠짐없이 해냈어요! 👏 이 페이스 그대로 가요.':'오늘도 수고했어요. 😊');
   return body;
 }
 function bubble(msg){if(U.encour){const i=msg.lastIndexOf('\n\n');if(i>0)return esc(msg.slice(0,i))+'<span class="enc">'+esc(msg.slice(i+2))+'</span>'}return esc(msg)}
@@ -854,7 +872,7 @@ function vNotice(){
   const cur=cls.students.find(s=>s.id===U.nsel),msg=msgFor(cls,cur,p,U.encour);
   const dayBar=p==='day'?`<div class="card" style="margin-bottom:12px"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><b>날짜</b>${weekDays(cls,U.ndate).map(x=>`<button class="chip ${x===U.ndate?'on':''}" onclick="setNdate('${x}')">${mdw(x)}</button>`).join('')}<input type="date" value="${U.ndate}" onchange="setNdate(this.value)"><button class="btn s" onclick="setNdate(addD(monOf(U.ndate),-7))">‹ 지난 주</button></div><textarea style="height:60px;margin-top:8px;width:100%" placeholder="이 날 전체에게 전할 말 (선택) — 예: 다음 시간 단원평가 있어요" oninput="setDnote(this.value)">${esc(((DB.dnote||{})[cls.id]||{})[U.ndate]||'')}</textarea></div>`:'';
   setBody(`${dayBar}<div style="display:grid;grid-template-columns:250px 1fr;gap:16px">
-  <div class="card" style="padding:10px"><div class="mute" style="padding:4px 8px">학생별로 한 통씩 (${cls.students.length}명)</div>${list.map(r=>`<div class="stu ${U.nsel===r.s.id?'on':''}" onclick="U.nsel='${r.s.id}';render()"><b>${esc(r.s.name)}</b><span class="sp"></span>${r.st.total?`<span class="tag ${r.st.total>=4?'m':'w'}">${r.st.total}</span>`:'<span class="tag d">완료</span>'}</div>`).join('')}</div>
+  <div class="card" style="padding:10px"><div class="mute" style="padding:4px 8px">학생별로 한 통씩 (${cls.students.length}명)</div>${list.map(r=>`<div class="stu ${U.nsel===r.s.id?'on':''}" onclick="U.nsel='${r.s.id}';render()"><b>${esc(r.s.name)}</b><span class="sp"></span>${r.st.total?`<span class="tag ${r.st.total>=4?'m':'w'}">${r.st.total}</span>`:r.st.n?'<span class="tag d">완료</span>':'<span class="tag g">기록 없음</span>'}</div>`).join('')}</div>
   <div style="display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap">
    <div class="phone"><div class="hd">${esc(cls.name)} 학부모 톡방 (미리보기)</div><div class="bubble" id="dbub">${bubble(msg)}</div></div>
    <div style="flex:1;min-width:240px"><div class="card"><b>보내기</b><div style="display:grid;gap:10px;margin-top:10px">
@@ -886,7 +904,7 @@ function vPlan(){
   const base=Math.max(0,(function(){let n=0;for(let d=addD(co.deadline,-7*(cls.buffer??1)+1);d<=co.deadline;d=addD(d,1))if(cls.days.includes(dow(d))&&!isOff(d))n++;return n})());
   setBody(`<div style="display:flex;gap:12px;margin-bottom:10px;align-items:center;flex-wrap:wrap">${seg}<div style="flex:1;min-width:260px"><div style="display:flex;justify-content:space-between" class="mute"><span>${esc(co.name)}${rangeTxt(co)?` (${rangeTxt(co)})`:''} · ${done}/${plan.items.length}회차 확정 · 기한 ${md(co.deadline)}</span><span>여유 수업일 ${spare}회 (기본 ${base}회)</span></div><div class="bar"><i style="width:${plan.items.length?done/plan.items.length*100:0}%"></i></div></div></div>
   ${over?`<div class="banner" style="background:var(--m2);border-color:#fca5a5;color:var(--m)">⚠ 연기·재분배 때문에 ${over}회가 완료 기한(${md(co.deadline)})을 넘어요.</div>`:''}
-  <div class="tblwrap" style="max-height:calc(100dvh - 330px)"><table class="pt"><tr><th>날짜</th><th>회차</th><th>대단원 · 소단원</th><th>진도</th><th>과제</th><th>성격</th><th></th></tr>
+  <div class="tblwrap" style="max-height:max(360px,calc(100dvh - 330px));overflow-y:auto;-webkit-overflow-scrolling:touch"><table class="pt"><tr><th>날짜</th><th>회차</th><th>대단원 · 소단원</th><th>진도</th><th>과제</th><th>성격</th><th></th></tr>
   ${rows.map(r=>{
     const now=r.date===TODAY?' now':'';
     if(r.type==='lesson'){const it=r.item;return`<tr class="${(it.done?'dn':'')+(r.over?' ov':'')+now}"><td>${mdw(r.date)}</td><td>${r.no}</td><td><span class="mute">${esc(it.dae)}</span><br>${esc(lab(it))}</td><td>${pg(it.from,it.to)}${it.done&&it.actualTo!=null&&it.actualTo!==it.to?`<br><span class="tag u">실제 ~${it.actualTo}</span>`:''}</td><td>${it.hwFrom?pg(it.hwFrom,it.hwTo):'<span class="mute">-</span>'}</td><td><span class="tag ${KCOL[it.kind]||'g'}">${it.kind}</span> <span class="mute">${it.lv}</span></td><td><button class="btn s" onclick="editItem(${ci},${r.idx})">수정</button></td></tr>`}
@@ -910,7 +928,8 @@ function editItem(ci,idx){
 function saveItem(ci,idx){
   const it=planOf(U.cls,ci).items[idx],g=id=>num(document.getElementById(id).value);
   const f=g('e-f'),t=g('e-t');if(f==null||t==null||t<f){toast('진도 쪽을 확인해 주세요');return}
-  it.label=document.getElementById('e-l').value.trim()||it.label;it.from=f;it.to=t;it.hwFrom=g('e-hf');it.hwTo=g('e-ht');if(it.hwFrom==null)it.hwTo=null;
+  const hf=g('e-hf'),ht=g('e-ht'),keep=hf===it.from&&ht===it.to&&it.hwFrom===hf&&it.hwTo===ht;   /* 과제 칸을 안 고쳤으면 진도를 따라간다 */
+  it.label=document.getElementById('e-l').value.trim()||it.label;it.from=f;it.to=t;it.hwFrom=keep?f:hf;it.hwTo=keep?t:hf==null?null:ht;
   U.modal=null;save();render();
 }
 function applyReplan(){
@@ -1097,7 +1116,7 @@ function importText(text,mode){
   }
   if(o&&o.v&&Array.isArray(o.classes)){
     if(!confirm(`이 기기의 현재 데이터(반 ${DB.classes.length}개)를 백업 파일(반 ${o.classes.length}개)로 완전히 바꿀까요?${SY.user?' 연동된 다른 기기의 기록도 함께 바뀌어요.':''}`))return;
-    DB=Object.assign(blankDB(),o);save();render();toast('복원했어요');return;
+    DB=Object.assign(blankDB(),o);fixHw(DB);save();render();toast('복원했어요');return;
   }
   toast('이 앱의 백업 파일이 아니에요');
 }
@@ -1187,7 +1206,7 @@ const syncCol=()=>SY.m.collection(SY.db,'users',SY.user.uid,'d');
 function syncUser(u){
   if(SY.unsub){SY.unsub();SY.unsub=null}
   SY.user=u;SY.ready=false;SY.pick=null;
-  if(!u){SY.base={};return syncState('out')}
+  if(!u){SY.base={};if(fixHw(DB)){saveLocal();render()}return syncState('out')}
   let s=null;try{s=JSON.parse(localStorage.getItem(SK)||'null')}catch(e){}
   /* 이 기기 기록이 통째로 사라졌다면(브라우저가 지움) 삭제로 보지 않고 새로 받는다 */
   const lost=s&&!DB.classes.length&&Object.keys(s.base).some(d=>d.startsWith('c_')&&s.base[d].d);
@@ -1198,7 +1217,7 @@ async function syncFirst(){
   const u=SY.user;syncState('load');
   let F;try{F=snapFlat((await SY.m.getDocsFromServer(syncCol())).docs)}catch(e){if(SY.user===u)syncState('err',syncErr(e));return}
   if(SY.user!==u)return;
-  const R=fromFlat(F);
+  const R=fromFlat(F);fixHw(R);fixHw(DB);saveLocal();
   if(!R.classes.length)return syncUse('here',F);
   if(!DB.classes.length)return syncUse('server',F);
   if(JSON.stringify(hashAll(flatDB(DB)))===JSON.stringify(hashAll(flatDB(R))))return syncUse('server',F,true);
@@ -1226,7 +1245,7 @@ function syncListen(){
   SY.unsub=SY.m.onSnapshot(syncCol(),{includeMetadataChanges:true},sn=>{
     if(sn.metadata.fromCache){SY.cached=true;if(!navigator.onLine)syncState('wait');return}
     const docs=SY.cached?sn.docs:sn.docChanges().filter(x=>x.type!=='removed').map(x=>x.doc);
-    SY.cached=false;syncMerge(snapFlat(docs));syncPush();syncState('on');
+    SY.cached=false;syncMerge(snapFlat(docs));if(fixHw(DB)){saveLocal();syncRender()}syncPush();syncState('on');
   },e=>{SY.ready=false;syncState('err',syncErr(e))});
 }
 function syncMerge(R){
@@ -1330,6 +1349,8 @@ function seedSample(){
 }
 const oSt=(set,total)=>set.length>=total?'d':set.length>0?'w':'m';
 
+/* 연동 중인 기기는 서버 기록을 먼저 받은 뒤(syncListen) 맞춘다 */
+if(!localStorage.getItem(SK)&&fixHw(DB))saveLocal();
 render();
 syncInit();
 </script>

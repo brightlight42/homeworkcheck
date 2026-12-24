@@ -125,6 +125,7 @@ pre.pr{background:#0f172a;color:#e2e8f0;border-radius:14px;padding:14px;font:12.
 
 @media (max-width:700px){#side{width:52px;padding:12px 4px}#side h1,#side .foot{display:none}.nv{font-size:0;gap:0;justify-content:center;padding:12px 0}.nv i{font-size:18px;width:auto}.top{padding:10px 10px 8px}.body{padding:0 10px 20px}}
 
+table.ck th,.cls th{word-break:keep-all}
 .wrg{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}.ntc{display:grid;grid-template-columns:clamp(180px,26%,250px) minmax(0,1fr);gap:16px}.phone{max-width:100%}
 .pt th,.pt .btn{white-space:nowrap}
 @media (max-width:800px){.wrg,.ntc{grid-template-columns:minmax(0,1fr)}}
@@ -601,9 +602,9 @@ function vDash(){
   });
   const needBk=!DB.lastBackup||(pd(TODAY)-pd(DB.lastBackup))/864e5>=7;
   setBody(`${needBk?`<div class="banner">💾 백업한 지 ${DB.lastBackup?'일주일이 넘었어요':'아직 없어요'}. 브라우저 데이터는 지워질 수 있으니 <a href="#" onclick="go('backup');return false"><b>백업</b></a>해 두세요.</div>`:''}
-  <div class="kpi"><div class="card"><span class="mute">미완료 학생</span><b>${kS}<small class="u">명</small></b></div><div class="card"><span class="mute">교재 미완료</span><b style="color:var(--w)">${kB}<small class="u">건</small></b></div><div class="card"><span class="mute">시그니처·웁스·그릿 미완료</span><b style="color:var(--m)">${kO}<small class="u">건</small></b></div></div>
+  <div class="kpi"><div class="card"><span class="mute">미완료 학생</span><b>${kS}<small class="u">명</small></b></div><div class="card"><span class="mute">교재 미완료</span><b style="color:var(--w)">${kB}<small class="u">건</small></b></div><div class="card"><span class="mute">시그니처·웁스·그릿노트 미완료</span><b style="color:var(--m)">${kO}<small class="u">건</small></b></div></div>
   <div class="grid2">${per.map(({c,rows,ok,no})=>`<div class="card cls"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b class="ttl" style="font-size:19px">${esc(c.name)}</b><span class="mute">${c.students.length}명 · ${c.days.map(d=>DOW[d]).join('·')}</span><span class="sp"></span><button class="btn s" onclick="U.cls='${c.id}';U.nsel=null;U.nperiod=U.period==='month'?'week':U.period;go('notice')">공지 만들기 →</button></div>
-  <table><tr><th>학생</th><th>교재</th><th>시그니처</th><th>웁스</th><th>그릿</th></tr>
+  <table><tr><th>학생</th><th>교재</th><th>시그니처<wbr>노트</th><th>웁스<wbr>노트</th><th>그릿<wbr>노트</th></tr>
   ${rows.slice(0,8).map(r=>`<tr><td><b>${esc(r.s.name)}</b></td><td>${pills(r.st.bk,'bk')}</td><td>${pills(r.st.sg,'st')}</td><td>${pills(r.st.op,'st')}</td><td>${pills(r.st.gr,'st')}</td></tr>`).join('')||'<tr><td colspan="5" class="mute">기록된 미완료가 없어요 🎉</td></tr>'}
   </table><div class="mute" style="margin-top:6px">${rows.length>8?`외 ${rows.length-8}명 · `:''}미완료 없음 ${ok}명${no?` · 기록 없음 ${no}명`:''}</div></div>`).join('')}</div>`);
 }
@@ -635,8 +636,8 @@ function vCheck(){
   const nc=cls.courses.length,on=nums.length;
   /* 칸 너비는 비율로 나눈다. 아래 값은 최소 너비이고, 화면이 그보다 좁으면 fitTbl이 표를 통째로 줄인다 */
   const cw=68,nw=80,ow=on?on*44+(on+1)*4+66:100,colw=nw+nc*2*cw+ow+cw,pc=x=>(x/colw*100).toFixed(2)+'%';
-  const head1=`<tr><th class="nm" rowspan="2">학생</th>${cls.courses.map((co,i)=>`<th colspan="2">${nc>1?`과정${i+1} · `:''}${esc(co.short||co.name)}${cOn(cls,co,d)?'':' <span class="tag g">오늘 없음</span>'}</th>`).join('')}<th rowspan="2">웁스 ${prevD?`<span class="tag v">${mdw(prevD)} 지정</span>`:''}</th><th rowspan="2">그릿</th></tr>`;
-  const head2=`<tr>${cls.courses.map(()=>'<th>교재</th><th>시그니처</th>').join('')}</tr>`;
+  const head1=`<tr><th class="nm" rowspan="2">학생</th>${cls.courses.map((co,i)=>`<th colspan="2">${nc>1?`과정${i+1} · `:''}${esc(co.short||co.name)}${cOn(cls,co,d)?'':' <span class="tag g">오늘 없음</span>'}</th>`).join('')}<th rowspan="2">웁스노트 ${prevD?`<span class="tag v">${mdw(prevD)} 지정</span>`:''}</th><th rowspan="2">그릿노트</th></tr>`;
+  const head2=`<tr>${cls.courses.map(()=>'<th>교재</th><th>시그니처<wbr>노트</th>').join('')}</tr>`;
   const rows=cls.students.map(s=>{
     const r=getRec(cls.id,d,s.id)||{bk:[],sg:[],op:null,gr:null,oset:null};
     return`<tr><td class="nm">${esc(s.name)}</td>${cls.courses.map((co,i)=>{const o=cOn(cls,co,d)?'':' style="opacity:.45"';return`<td${o}>${cell(s.id,'bk',i,r.bk[i])}</td><td${o}>${cell(s.id,'sg',i,r.sg[i])}</td>`}).join('')}
@@ -647,7 +648,7 @@ function vCheck(){
   ${hasPlan?'':`<div class="banner">진도 계획이 아직 없어요. <a href="#" onclick="go('setup');return false"><b>초기 세팅</b></a>에서 AI 결과를 붙여넣어 주세요.</div>`}
   <div class="card common" style="grid-template-columns:repeat(${nc},1fr)">${info}</div>
   <div class="tblwrap"><table class="ck" style="min-width:${colw}px"><colgroup><col style="width:${pc(nw)}">${cls.courses.map(()=>`<col style="width:${pc(cw)}"><col style="width:${pc(cw)}">`).join('')}<col style="width:${pc(ow)}"><col style="width:${pc(cw)}"></colgroup><thead>${head1}${head2}</thead><tbody>${rows}</tbody></table></div>
-  <div style="display:flex;gap:10px;align-items:center;margin:10px 0;flex-wrap:wrap"><span class="mute" style="flex:1;min-width:300px">교재는 눌러서 완료 → 미채점 → 오답수정 → 미실시 → 빈칸, 시그니처·그릿은 완료 → 미흡 → 미제출 → 빈칸 순서로 바뀌어요. 웁스는 해 온 번호를 켜고, 옆 칸을 누르면 미제출이나 빈칸이 돼요. <b>빈칸(–)은 기록과 통계에서 빠져요.</b></span><button class="btn" onclick="fillBlank()">빈 칸 전부 완료로</button><button class="btn w" style="white-space:nowrap" onclick="delay()">진도 못 나감 → 전체 연기</button></div>
+  <div style="display:flex;gap:10px;align-items:center;margin:10px 0;flex-wrap:wrap"><span class="mute" style="flex:1;min-width:300px">교재는 눌러서 완료 → 미채점 → 오답수정 → 미실시 → 빈칸, 시그니처노트·그릿노트는 완료 → 미흡 → 미제출 → 빈칸 순서로 바뀌어요. 웁스노트는 해 온 번호를 켜고, 옆 칸을 누르면 미제출이나 빈칸이 돼요. <b>빈칸(–)은 기록과 통계에서 빠져요.</b></span><button class="btn" onclick="fillBlank()">빈 칸 전부 완료로</button><button class="btn w" style="white-space:nowrap" onclick="delay()">진도 못 나감 → 전체 연기</button></div>
   ${confirmPanel(cls,d)}`);
 }
 function cell(sid,f,i,v){const k=v||'n';const lb=f==='bk'?BKL:STL;return`<button class="cell ${k}" onclick="cyc('${sid}','${f}',${i})">${v?lb[v]:'–'}</button>`}
@@ -843,15 +844,15 @@ function dayMsg(cls,s,withEnc){
     else if(now.type==='delay')les.push('· 오늘은 진도를 나가지 않았어요');
   });
   const ops=(DB.oassign[cls.id]&&DB.oassign[cls.id][d])||[];
-  if(ops.length)hw.push(`· 웁스 ${ops.join('·')}번`);
+  if(ops.length)hw.push(`· 웁스노트 ${ops.join('·')}번`);
   const prevD=prevLessonDate(cls,d),pops=(prevD&&DB.oassign[cls.id]&&DB.oassign[cls.id][prevD])||[];
   const res=[];
   cls.courses.forEach((_,i)=>{const nm=multi?`(${cls.courses[i].short||cls.courses[i].name})`:'';
     const pv=planOf(cls.id,i)&&infoOn(cls,i,d).prev,pp=pv&&pv.item.hwFrom!=null?` ${pg(pv.item.hwFrom,pv.item.hwTo)}`:'';
     if(r.bk[i]&&r.bk[i]!=='d')res.push(`· 교재${nm}${pp} ${r.bk[i]==='u'?'채점 안 함':BKL[r.bk[i]]}`);
-    if(r.sg[i]&&r.sg[i]!=='d')res.push(`· 시그니처${nm} ${STL[r.sg[i]]}`)});
-  if(r.op&&r.op!=='d'){const miss=pops.filter(n=>!(Array.isArray(r.oset)&&r.oset.includes(n)));res.push(`· 웁스 ${STL[r.op]}${miss.length?` (${miss.join('·')}번)`:''}`)}
-  if(r.gr&&r.gr!=='d')res.push(`· 그릿 ${STL[r.gr]}`);
+    if(r.sg[i]&&r.sg[i]!=='d')res.push(`· 시그니처노트${nm} ${STL[r.sg[i]]}`)});
+  if(r.op&&r.op!=='d'){const miss=pops.filter(n=>!(Array.isArray(r.oset)&&r.oset.includes(n)));res.push(`· 웁스노트 ${STL[r.op]}${miss.length?` (${miss.join('·')}번)`:''}`)}
+  if(r.gr&&r.gr!=='d')res.push(`· 그릿노트 ${STL[r.gr]}`);
   const checked=hasChk(r);
   const nx=nextLessonDate(cls,d);
   let b=`[일일 과제 현황 ${mdw(d)}]\n${s.name} 학생\n`;
@@ -873,7 +874,7 @@ function msgFor(cls,s,p,withEnc){
   const title=p==='week'?`[주간 과제 현황 ${md(f)}~${md(t)}]`:`[누적 과제 현황 ~${md(TODAY)}]`;
   const by={};st.list.forEach(x=>{const k=x.f+(x.i!=null?x.i:'')+x.v;(by[k]=by[k]||[]).push(x)});
   const lines=[];
-  [['bk','교재',['u','f','x'],LBL.bk],['sg','시그니처',['w','m'],LBL.st],['op','웁스',['w','m'],LBL.st],['gr','그릿',['w','m'],LBL.st]].forEach(([fk,label,vs,lb])=>{
+  [['bk','교재',['u','f','x'],LBL.bk],['sg','시그니처노트',['w','m'],LBL.st],['op','웁스노트',['w','m'],LBL.st],['gr','그릿노트',['w','m'],LBL.st]].forEach(([fk,label,vs,lb])=>{
     const idxs=fk==='bk'||fk==='sg'?cls.courses.map((_,i)=>i):[null];
     idxs.forEach(i=>vs.forEach(v=>{
       const arr=by[fk+(i!=null?i:'')+v];if(!arr)return;
@@ -911,7 +912,7 @@ function vNotice(){
      <button class="btn p" onclick="cpOne()">${esc(cur.name)} 글 복사</button>
      <button class="btn" onclick="cpAll()">${cls.students.length}명 전체 복사</button>
      <div class="mute">앱이 톡으로 직접 보내지는 않아요. 복사해서 붙여넣어요. 전체 복사는 학생 글 사이에 ‘=====’가 들어가요.</div></div></div>
-     <div class="card"><b>이 글의 규칙</b><div class="mute" style="margin-top:6px">· 기록에 있는 사실만 써요<br>· 일일은 그날 안 된 과제만, 주간은 날짜까지, 누적은 횟수만<br>· 웁스는 지정 번호도 같이<br>· 결석은 따로 구분하지 않아요 (미완료로 일원화)</div></div></div></div></div>`);
+     <div class="card"><b>이 글의 규칙</b><div class="mute" style="margin-top:6px">· 기록에 있는 사실만 써요<br>· 일일은 그날 안 된 과제만, 주간은 날짜까지, 누적은 횟수만<br>· 웁스노트는 지정 번호도 같이<br>· 결석은 따로 구분하지 않아요 (미완료로 일원화)</div></div></div></div></div>`);
 }
 function cpOne(){const cls=clsOf(U.cls),s=cls.students.find(x=>x.id===U.nsel);copy(msgFor(cls,s,U.nperiod,U.encour),`${s.name} 글을 복사했어요`)}
 function cpAll(){const cls=clsOf(U.cls);copy(cls.students.map(s=>msgFor(cls,s,U.nperiod,U.encour)).join('\n\n=====\n\n'),'전체를 복사했어요')}

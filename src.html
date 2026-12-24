@@ -53,13 +53,13 @@ label.lb{display:block;font-size:12px;color:var(--mute);margin:0 0 4px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .tblwrap{overflow-x:auto;overflow-y:hidden;border:1px solid var(--line);border-radius:16px;background:#fff;touch-action:pan-x pan-y}
 table.ck{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed}
-table.ck th,table.ck td{border-bottom:1px solid var(--line);padding:0 5px;text-align:center;height:54px}
-table.ck thead th{position:sticky;top:0;background:#f8fafc;z-index:2;height:auto;padding:8px 6px;font-size:13px;color:var(--mute);font-weight:600}
+table.ck th,table.ck td{border-bottom:1px solid var(--line);padding:0 4px;text-align:center;height:54px}
+table.ck thead th{position:sticky;top:0;background:#f8fafc;z-index:2;height:auto;padding:8px 4px;font-size:13px;color:var(--mute);font-weight:600}
 table.ck td.nm,table.ck th.nm{text-align:left;position:sticky;left:0;background:#fff;z-index:1;font-weight:700;padding-left:14px}
 table.ck thead th.nm{background:#f8fafc;z-index:3}
-.cell{width:100%;height:42px;border:0;border-radius:10px;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.cell{width:100%;height:max(42px,calc(34px / var(--k,1)));padding:0;white-space:nowrap;border:0;border-radius:10px;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
 .cell.n{background:#f1f5f9;color:#94a3b8}.cell.d{background:var(--d2);color:var(--d)}.cell.w,.cell.f{background:var(--w2);color:var(--w)}.cell.m,.cell.x{background:var(--m2);color:var(--m)}.cell.u{background:var(--u2);color:var(--u)}
-.nb{border:1px solid var(--line);background:#fff;border-radius:9px;height:42px;min-width:44px;font:inherit;font-size:14px;font-weight:700;cursor:pointer;padding:0 6px}
+.nb{border:1px solid var(--line);background:#fff;border-radius:9px;height:max(42px,calc(34px / var(--k,1)));min-width:44px;font:inherit;font-size:14px;font-weight:700;cursor:pointer;padding:0 6px}
 .nb.on{background:var(--d);border-color:var(--d);color:#fff}
 .common{display:grid;gap:10px}
 .ccol{border-left:4px solid var(--pri);padding:2px 0 2px 12px;font-size:14px;line-height:1.6}
@@ -117,7 +117,14 @@ pre.pr{background:#0f172a;color:#e2e8f0;border-radius:14px;padding:14px;font:12.
 .modalbg{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:80;display:flex;align-items:center;justify-content:center}
 .modal{background:#fff;border-radius:18px;padding:20px;width:480px;max-width:92vw;max-height:90vh;overflow:auto}
 .f2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-@media (max-width:1000px){.calbox{grid-template-columns:1fr}.grid2{grid-template-columns:1fr}}
+@media (max-width:1000px){#side{width:150px;padding:18px 8px}.nv{padding:12px 10px}.calbox{grid-template-columns:1fr}.grid2{grid-template-columns:1fr}}
+
+@media (max-width:700px){#side{width:52px;padding:12px 4px}#side h1,#side .foot{display:none}.nv{font-size:0;gap:0;justify-content:center;padding:12px 0}.nv i{font-size:18px;width:auto}.top{padding:10px 10px 8px}.body{padding:0 10px 20px}}
+
+.wrg{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}.ntc{display:grid;grid-template-columns:clamp(180px,26%,250px) minmax(0,1fr);gap:16px}.phone{max-width:100%}
+.pt th,.pt .btn{white-space:nowrap}
+@media (max-width:800px){.wrg,.ntc{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:700px){.cls td,.cls th{white-space:normal;padding:6px 2px}.cls .card,.card.cls{padding:12px 8px}.kpi .card{padding:10px}.calg>*,.calh>*{min-width:0}.day{padding:4px 2px;font-size:10px;overflow-wrap:anywhere}.grid2,.calbox{grid-template-columns:minmax(0,1fr)}.stepper{flex-wrap:wrap}.stp{flex:1 1 40%}.calh,.calg{grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}.cal{padding:6px}}
 
 /* 배부용 양식 */
 #printroot{display:none}
@@ -549,11 +556,23 @@ function pills(o,kind){
 
 /* ================= 렌더 ================= */
 function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2200)}
+/* 표가 화면보다 넓으면 가로로 잘리지 않게 비율로 줄인다 (회전·화면 분할 때도 다시 계산) */
+function fitTbl(){
+  document.querySelectorAll('.tblwrap>table').forEach(t=>{
+    const w=t.parentElement,st=w.scrollTop;
+    t.style.zoom='';t.style.width='';w.style.removeProperty('--k');
+    const need=t.scrollWidth>w.clientWidth?t.scrollWidth:w.scrollWidth,k=w.clientWidth/need;
+    if(k<.999){w.style.setProperty('--k',k.toFixed(4));t.style.zoom=k;t.style.width=need+'px'}
+    w.scrollTop=st;
+  });
+}
+addEventListener('resize',()=>requestAnimationFrame(fitTbl));
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>fitTbl());
 function render(){
   document.getElementById('side').innerHTML=`<h1>숙제체크 노트<small>iPad · 베타</small></h1>`+NAV.map(([k,i,n],ix)=>(ix===5?'<div class="nvsep"></div>':'')+`<button class="nv ${U.tab===k?'on':''}" onclick="go('${k}')"><i>${i}</i>${n}</button>`).join('')+`<div class="foot"><span id="syft">${syncText()}</span><br>마지막 백업: ${DB.lastBackup?md(DB.lastBackup):'없음'}</div>`;
   const b=document.getElementById('body'),bs=b.scrollTop,tw=document.querySelector('.tblwrap'),ts=tw?tw.scrollTop:0;
   ({dash:vDash,check:vCheck,wrong:vWrong,notice:vNotice,plan:vPlan,setup:vSetup,backup:vBackup})[U.tab]();
-  b.scrollTop=bs;const tw2=document.querySelector('.tblwrap');if(tw2)tw2.scrollTop=ts;
+  b.scrollTop=bs;const tw2=document.querySelector('.tblwrap');fitTbl();if(tw2)tw2.scrollTop=ts;
   const old=document.getElementById('mdl');if(old)old.remove();
   if(U.modal){const m=document.createElement('div');m.id='mdl';m.className='modalbg';m.onclick=e=>{if(e.target===m){U.modal=null;render()}};m.innerHTML=`<div class="modal">${U.modal}</div>`;document.body.appendChild(m)}
 }
@@ -608,7 +627,9 @@ function vCheck(){
     const prevT=prev?`<b>${esc(lab(prev.item))}</b> ${pg(prev.item.from,prev.item.to)}${prev.item.hwFrom?` · 채점할 과제 <b>${pg(prev.item.hwFrom,prev.item.hwTo)}</b>`:''}`:'-';
     return`<div class="ccol"><span class="mute">${cls.courses.length>1?`과정${ci+1} · `:''}${esc(co.name)}</span><br><span class="mute">지난 시간</span> ${prevT}<br><span class="mute">이번 시간</span> ${nowT}</div>`;
   }).join('');
-  const nc=cls.courses.length,cw=nc>2?84:96,colw=nc*2*cw+226+104+cw;
+  const nc=cls.courses.length,on=nums.length;
+  /* 칸 너비는 비율로 나눈다. 아래 값은 최소 너비이고, 화면이 그보다 좁으면 fitTbl이 표를 통째로 줄인다 */
+  const cw=68,nw=80,ow=on?on*44+(on+1)*4+66:100,colw=nw+nc*2*cw+ow+cw,pc=x=>(x/colw*100).toFixed(2)+'%';
   const head1=`<tr><th class="nm" rowspan="2">학생</th>${cls.courses.map((co,i)=>`<th colspan="2">${nc>1?`과정${i+1} · `:''}${esc(co.short||co.name)}${cOn(cls,co,d)?'':' <span class="tag g">오늘 없음</span>'}</th>`).join('')}<th rowspan="2">웁스 ${prevD?`<span class="tag v">${mdw(prevD)} 지정</span>`:''}</th><th rowspan="2">그릿</th></tr>`;
   const head2=`<tr>${cls.courses.map(()=>'<th>교재</th><th>시그니처</th>').join('')}</tr>`;
   const rows=cls.students.map(s=>{
@@ -620,7 +641,7 @@ function vCheck(){
   setBody(`${nav}${dl?'<div class="banner">⚠ 이 날은 <b>전체 연기</b> 처리됐어요. 진도 계획이 한 회차씩 뒤로 밀렸어요.</div>':''}
   ${hasPlan?'':`<div class="banner">진도 계획이 아직 없어요. <a href="#" onclick="go('setup');return false"><b>초기 세팅</b></a>에서 AI 결과를 붙여넣어 주세요.</div>`}
   <div class="card common" style="grid-template-columns:repeat(${nc},1fr)">${info}</div>
-  <div class="tblwrap"><table class="ck" style="min-width:${colw}px"><colgroup><col style="width:104px">${cls.courses.map(()=>`<col style="width:${cw}px"><col style="width:${cw}px">`).join('')}<col style="width:226px"><col style="width:${cw}px"></colgroup><thead>${head1}${head2}</thead><tbody>${rows}</tbody></table></div>
+  <div class="tblwrap"><table class="ck" style="min-width:${colw}px"><colgroup><col style="width:${pc(nw)}">${cls.courses.map(()=>`<col style="width:${pc(cw)}"><col style="width:${pc(cw)}">`).join('')}<col style="width:${pc(ow)}"><col style="width:${pc(cw)}"></colgroup><thead>${head1}${head2}</thead><tbody>${rows}</tbody></table></div>
   <div style="display:flex;gap:10px;align-items:center;margin:10px 0;flex-wrap:wrap"><span class="mute" style="flex:1;min-width:300px">교재는 눌러서 완료 → 미채점 → 오답수정 → 미실시 → 빈칸, 시그니처·그릿은 완료 → 미흡 → 미제출 → 빈칸 순서로 바뀌어요. 웁스는 해 온 번호를 켜고, 옆 칸을 누르면 미제출이나 빈칸이 돼요. <b>빈칸(–)은 기록과 통계에서 빠져요.</b></span><button class="btn" onclick="fillBlank()">빈 칸 전부 완료로</button><button class="btn w" style="white-space:nowrap" onclick="delay()">진도 못 나감 → 전체 연기</button></div>
   ${confirmPanel(cls,d)}`);
 }
@@ -780,7 +801,7 @@ function vWrong(){
   const sel=U.osel.filter(n=>top.some(t=>t.n===n));
   const cur=DB.oassign[cls.id]&&DB.oassign[cls.id][TODAY];
   const hist=Object.entries(DB.oassign[cls.id]||{}).filter(([,v])=>v&&v.length).sort((a,b)=>a[0]<b[0]?1:-1).slice(0,8);
-  setBody(`<div class="grid2" style="grid-template-columns:420px 1fr">
+  setBody(`<div class="grid2 wrg">
    <div class="card"><b>번호 붙여넣기</b>
    <textarea id="orw" style="height:220px;margin-top:8px" oninput="oraw(this.value)" placeholder="PT톡에서 복사한 번호를 그대로 붙여넣으세요 (스페이스·줄바꿈·쉼표 모두 OK)">${esc(raw)}</textarea>
    <div class="mute" style="margin-top:6px" id="ocnt">지금 ${nums.length}개 · 문제당 몇 명이 틀렸는지(번호가 나온 횟수)로 세요</div></div>
@@ -876,7 +897,7 @@ function vNotice(){
   const list=cls.students.map(s=>({s,st:statsFor(cls.id,s.id,f,t)}));
   const cur=cls.students.find(s=>s.id===U.nsel),msg=msgFor(cls,cur,p,U.encour);
   const dayBar=p==='day'?`<div class="card" style="margin-bottom:12px"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><b>날짜</b>${weekDays(cls,U.ndate).map(x=>`<button class="chip ${x===U.ndate?'on':''}" onclick="setNdate('${x}')">${mdw(x)}</button>`).join('')}<input type="date" value="${U.ndate}" onchange="setNdate(this.value)"><button class="btn s" onclick="setNdate(addD(monOf(U.ndate),-7))">‹ 지난 주</button></div><textarea style="height:60px;margin-top:8px;width:100%" placeholder="이 날 전체에게 전할 말 (선택) — 예: 다음 시간 단원평가 있어요" oninput="setDnote(this.value)">${esc(((DB.dnote||{})[cls.id]||{})[U.ndate]||'')}</textarea></div>`:'';
-  setBody(`${dayBar}<div style="display:grid;grid-template-columns:250px 1fr;gap:16px">
+  setBody(`${dayBar}<div class="ntc">
   <div class="card" style="padding:10px"><div class="mute" style="padding:4px 8px">학생별로 한 통씩 (${cls.students.length}명)</div>${list.map(r=>`<div class="stu ${U.nsel===r.s.id?'on':''}" onclick="U.nsel='${r.s.id}';render()"><b>${esc(r.s.name)}</b><span class="sp"></span>${r.st.total?`<span class="tag ${r.st.total>=4?'m':'w'}">${r.st.total}</span>`:r.st.n?'<span class="tag d">완료</span>':'<span class="tag g">기록 없음</span>'}</div>`).join('')}</div>
   <div style="display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap">
    <div class="phone"><div class="hd">${esc(cls.name)} 학부모 톡방 (미리보기)</div><div class="bubble" id="dbub">${bubble(msg)}</div></div>

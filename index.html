@@ -284,8 +284,29 @@ function mkItem(sl,blocks){
 }
 const sessW=(it,model)=>model.filter(x=>x.p>=it.from&&x.p<=it.to).reduce((a,x)=>a+x.w,0);
 /* 오늘(idx)까지 확정 → 뒤 회차를 새로 나눈 결과(적용 안 함) */
+/* 확정한 회차의 진도·이름·과제를 실제 나간 범위로 바꾼다. 모든 화면이 item.from~to만 보므로 어디서나 같게 나온다.
+   원래 계획은 plan0에 남긴다 */
+function setRange(plan,it,from,to){
+  if(it.from===from&&it.to===to)return;
+  const p0=it.plan0??={from:it.from,to:it.to,dae:it.dae,label:it.label,kind:it.kind,lv:it.lv};
+  if(it.hwFrom===it.from)it.hwFrom=from;
+  if(it.hwTo===it.to||it.hwTo===it.actualTo)it.hwTo=to;
+  it.from=from;it.to=to;
+  if(from===p0.from&&to===p0.to){Object.assign(it,p0);delete it.plan0;return}
+  const pages=pageModel(plan).filter(x=>x.p>=from&&x.p<=to);
+  if(pages.length){const{dae,label,kind,lv}=mkItem(pages,plan.blocks);Object.assign(it,{dae,label,kind,lv})}
+}
+const planTo=it=>it.plan0?it.plan0.to:it.to;
 function previewRebalance(cid,ci,idx,actualTo,extra){
   const plan=planOf(cid,ci),model=pageModel(plan);
+  /* 뒤에 이미 확정한 회차가 있으면 그 기록은 지우지 않고, 그 사이 회차만 맞춘다 */
+  const nd=plan.items.findIndex((x,i)=>i>idx&&x.done);
+  if(nd>=0){
+    const nx=plan.items[nd],gap=nd-idx-1,first=model.find(x=>x.p>actualTo),err='뒤에 확정한 회차(p.'+nx.from+'~'+nx.to+')와 겹쳐요. 그 회차를 먼저 고쳐 주세요.';
+    if(!gap)return first&&first.p<=nx.to?{nd,nextFrom:first.p,items:[],oldCount:0}:{nd,err,items:[],oldCount:0};
+    const mid=model.filter(x=>x.p>actualTo&&x.p<nx.from);
+    return mid.length>=gap?{nd,nextFrom:nx.from,items:splitPages(mid,gap,plan.blocks).map(sl=>mkItem(sl,plan.blocks)),oldCount:gap}:{nd,err,items:[],oldCount:gap};
+  }
   const rest=model.filter(x=>x.p>actualTo);
   const oldRest=plan.items.slice(idx+1);
   let m=oldRest.length+(extra?1:0);
@@ -294,12 +315,14 @@ function previewRebalance(cid,ci,idx,actualTo,extra){
   const items=parts.map(sl=>mkItem(sl,plan.blocks));
   const avg=a=>a.length?a.reduce((s,it)=>s+sessW(it,model),0)/a.length:0;
   const w0=avg(oldRest),w1=avg(items);
-  return{items,oldCount:oldRest.length,left:rest.length?rest[rest.length-1].p:null,restPages:rest.length,diff:w0?Math.round((w1/w0-1)*100):0,
+  return{items,want:m,oldCount:oldRest.length,left:rest.length?rest[rest.length-1].p:null,restPages:rest.length,diff:w0?Math.round((w1/w0-1)*100):0,
     done:rest.length===0};
 }
 function applyRebalance(cid,ci,idx,actualTo,extra){
   const plan=planOf(cid,ci),pv=previewRebalance(cid,ci,idx,actualTo,extra);
-  plan.items.splice(idx+1,plan.items.length,...pv.items);
+  if(pv.err)return pv;
+  if(pv.nd!=null){setRange(plan,plan.items[pv.nd],pv.nextFrom,plan.items[pv.nd].to);plan.items.splice(idx+1,pv.nd-idx-1,...pv.items)}
+  else plan.items.splice(idx+1,plan.items.length,...pv.items);
   return pv;
 }
 
@@ -467,7 +490,7 @@ function replanPrompt(cls,ci,pv,actualTo){
   return `수학 수업 계획을 다시 짜 줘. 오늘 수업이 계획과 다르게 끝나서 남은 회차의 진도를 다시 나눠야 해.
 
 [교재] ${co.name} / 완료 기한 ${co.deadline}
-[상황] 현재 p.${actualTo}까지 진행. 남은 쪽을 정확히 ${pv.oldCount+(U.conf[ci]&&U.conf[ci].extra?1:0)}회로 나눈다.
+[상황] 현재 p.${actualTo}까지 진행. 남은 쪽을 정확히 ${pv.want}회로 나눈다.
 [규칙] 쪽수 균등 분할 금지, 아래 분량지도의 성격·난이도·수업가중치 기준으로 회차 분량을 비슷하게(±20%). 한 회차에 다른 대단원을 섞지 않는 걸 우선, 다음으로 소단원 경계. 개념·고난도 회차는 진도 쪽수를 줄임. 과제는 그 회차 진도와 완전히 똑같은 쪽(과제시작 = 진도시작, 과제끝 = 진도끝). 종합 구간은 빠르게.
 
 [남은 분량지도]
@@ -524,7 +547,10 @@ function makePlanFrom(r){
 /* 예전 방식(과제를 진도보다 적게)으로 저장된 계획을 한 번만 '과제 = 진도'로 맞춘다.
    마지막 확정 회차(지금 내준 과제)부터 바꾸고, 그 앞의 지난 회차와 이후 직접 고친 값은 그대로 둔다 */
 function fixHw(o){
-  const ps=Object.values(o.plans||{}).filter(p=>p&&p.items&&!p.hwSame);if(!ps.length)return false;
+  let ch=false;
+  /* 확정했지만 계획 쪽으로 남아 있던 회차를 실제 나간 쪽으로 맞춘다 */
+  Object.values(o.plans||{}).forEach(p=>p&&p.items&&p.items.forEach(x=>{if(x.done&&x.actualTo!=null&&x.actualTo!==x.to&&x.actualTo>=x.from){setRange(p,x,x.from,x.actualTo);ch=true}}));
+  const ps=Object.values(o.plans||{}).filter(p=>p&&p.items&&!p.hwSame);if(!ps.length)return ch;
   if(o===DB){try{localStorage.setItem('hwnote-before-hwsame',JSON.stringify(o))}catch(e){}}
   ps.forEach(p=>{
     const li=p.items.reduce((m,x,i)=>x.done?i:m,0);
@@ -692,28 +718,30 @@ function setCls(id){U.cls=id;U.nsel=null;U.ci=0;U.pop=null;render()}
 
 /* 수업 후: 오늘 나간 진도 확정 + 재분배 */
 function confState(ci,row){
-  const c=U.conf[U.cls+'|'+U.date+'|'+ci]||(U.conf[U.cls+'|'+U.date+'|'+ci]={to:row.item.done&&row.item.actualTo!=null?row.item.actualTo:row.item.to,extra:false});
-  return c;
+  const k=U.cls+'|'+U.date+'|'+ci,it=row.item,base=[it.from,it.to,it.done].join();   /* 재분배로 계획이 바뀌면 적어 둔 끝 쪽도 새로 */
+  if(!U.conf[k]||U.conf[k].base!==base)U.conf[k]={to:it.to,extra:false,base};
+  return U.conf[k];
 }
 function confirmPanel(cls,d){
   const parts=cls.courses.map((co,ci)=>{
     const plan=planOf(cls.id,ci),{now}=infoOn(cls,ci,d);
     if(!plan||!now||now.type!=='lesson')return'';
-    const it=now.item,c=confState(ci,now),diff=c.to-it.to;
-    const status=diff===0?'<span class="tag d">계획대로</span>':diff>0?`<span class="tag u">더 나감 +${diff}쪽</span>`:`<span class="tag m">덜 나감 ${diff}쪽</span>`;
-    let pv='';
+    const it=now.item,c=confState(ci,now),diff=c.to-it.to,pd0=c.to-planTo(it);
+    const status=pd0===0?'<span class="tag d">계획대로</span>':pd0>0?`<span class="tag u">더 나감 +${pd0}쪽</span>`:`<span class="tag m">덜 나감 ${pd0}쪽</span>`;
+    let pv='',later=false,bad=false;
     if(diff!==0||c.extra){
       const r=previewRebalance(cls.id,ci,now.idx,c.to,c.extra);
-      pv=`<div class="card" style="background:#f8fafc;margin:8px 0 0"><b>미리보기</b> <span class="mute">남은 ${r.oldCount}회 → ${r.items.length}회 · p.${c.to+1}~${r.left??'끝'}</span> ${r.done?'<span class="tag d">교재 끝!</span>':`<span class="tag ${Math.abs(r.diff)>25?'w':'g'}">회차 평균 분량 ${r.diff>0?'+':''}${r.diff}%</span>`}
+      later=r.nd!=null;bad=!!r.err;
+      pv=later?`<div class="banner" style="margin:8px 0 0">${r.err?esc(r.err):'뒤에 이미 확정한 회차가 있어요. 그 확정은 그대로 두고 그 앞까지만 맞춰요.'}</div>`:`<div class="card" style="background:#f8fafc;margin:8px 0 0"><b>미리보기</b> <span class="mute">남은 ${r.oldCount}회 → ${r.items.length}회 · p.${c.to+1}~${r.left??'끝'}</span> ${r.done?'<span class="tag d">교재 끝!</span>':`<span class="tag ${Math.abs(r.diff)>25?'w':'g'}">회차 평균 분량 ${r.diff>0?'+':''}${r.diff}%</span>`}
       <div class="mute" style="margin-top:4px">${r.items.slice(0,3).map(x=>`${esc(lab(x))} ${pg(x.from,x.to)}`).join(' / ')}${r.items.length>3?' …':''}</div></div>`;
     }
-    return`<div style="padding:10px 0;border-top:1px solid var(--line)"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>${cls.courses.length>1?`과정${ci+1} · `:''}${esc(co.short||co.name)}</b><span class="mute">계획 ${pg(it.from,it.to)}</span>
+    return`<div style="padding:10px 0;border-top:1px solid var(--line)"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>${cls.courses.length>1?`과정${ci+1} · `:''}${esc(co.short||co.name)}</b><span class="mute">계획 ${pg(it.plan0?it.plan0.from:it.from,planTo(it))}</span>
       <span class="sp"></span>${status}${it.done?'<span class="tag g">확정됨</span>':''}
       <span class="mute">실제로 나간 끝 쪽</span><button class="btn s" onclick="confStep(${ci},-1)">−</button><input type="number" value="${c.to}" style="width:84px;text-align:center" onchange="confSet(${ci},this.value)"><button class="btn s" onclick="confStep(${ci},1)">+</button>
-      <button class="btn s" onclick="confSet(${ci},${it.to})">계획대로</button></div>
-      ${diff<0?`<label style="display:block;margin-top:6px"><input type="checkbox" ${c.extra?'checked':''} onchange="confExtra(${ci},this.checked)"> 남은 회차를 하나 늘려서 (여유 주 사용) 나누기</label>`:''}
+      <button class="btn s" onclick="confSet(${ci},${planTo(it)})">계획대로</button></div>
+      ${diff<0&&!later?`<label style="display:block;margin-top:6px"><input type="checkbox" ${c.extra?'checked':''} onchange="confExtra(${ci},this.checked)"> 남은 회차를 하나 늘려서 (여유 주 사용) 나누기</label>`:''}
       ${pv}
-      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" onclick="applyConf(${ci})">${diff||c.extra?'확정하고 뒤 계획 다시 나누기':'오늘 진도 확정'}</button>${diff||c.extra?`<button class="btn" onclick="copyReplan(${ci})">AI에게 다시 짜 달라고 요청 (프롬프트 복사)</button>`:''}</div></div>`;
+      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" ${bad?'disabled':''} onclick="applyConf(${ci})">${diff||c.extra?'확정하고 뒤 계획 다시 나누기':'오늘 진도 확정'}</button>${(diff||c.extra)&&!later?`<button class="btn" onclick="copyReplan(${ci})">AI에게 다시 짜 달라고 요청 (프롬프트 복사)</button>`:''}</div></div>`;
   }).join('');
   if(!parts)return'';
   return`<div class="card" id="confp"><h3>수업 후 · 오늘 진도 확정</h3><div class="mute">실제로 더 나가거나 덜 나갔으면 끝 쪽을 고쳐 주세요. 앱이 AI가 준 분량 지도(성격·난이도·가중치)로 뒤 회차를 다시 나눠요.</div>${parts}</div>`;
@@ -724,9 +752,8 @@ function confExtra(ci,v){const cls=clsOf(U.cls),{now}=infoOn(cls,ci,U.date);conf
 function applyConf(ci){
   const cls=clsOf(U.cls),{now}=infoOn(cls,ci,U.date),c=confState(ci,now),it=now.item;
   const diff=c.to-it.to;
-  if(it.hwFrom===it.from&&(it.hwTo===it.to||it.hwTo===it.actualTo))it.hwTo=c.to;   /* 실제 나간 데까지가 과제 */
-  if(diff!==0||c.extra){applyRebalance(cls.id,ci,now.idx,c.to,c.extra);it.actualTo=c.to}
-  else it.actualTo=it.to;
+  if(diff!==0||c.extra){const r=applyRebalance(cls.id,ci,now.idx,c.to,c.extra);if(r.err)return toast(r.err)}
+  setRange(planOf(cls.id,ci),it,it.from,c.to);it.actualTo=c.to;
   it.done=true;delete U.conf[U.cls+'|'+U.date+'|'+ci];save();render();toast(diff||c.extra?'확정하고 뒤 계획을 다시 나눴어요':'오늘 진도를 확정했어요');
 }
 function copyReplan(ci){
@@ -774,7 +801,7 @@ function calView(cls){
     const pc=tot?Math.round(dn/tot*100):0;
     return`<div class="row"><span class="hl" style="background:${PAL[i%PAL.length]}">${esc(dae)}</span> <span class="mute">${pg(mn,mx)}</span><div class="bar" style="margin:6px 0 2px"><i style="width:${pc}%"></i></div><span class="mute">${pc}% ${pc===100?'· 끝남':pc>0?'· 진행 중':'· 아직'}</span></div>`;
   }).join('');
-  const planned=(()=>{let x=0;rows.forEach(r=>{if(r.type==='lesson'&&r.date<=TODAY)x=Math.max(x,r.item.to)});return x})();
+  const planned=(()=>{let x=0;rows.forEach(r=>{if(r.type==='lesson'&&r.date<=TODAY)x=Math.max(x,planTo(r.item))});return x})();
   const gap=dto-planned,unconf=rows.filter(r=>r.type==='lesson'&&!r.item.done&&r.date<=TODAY).length;
   setBody(`<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap">${seg}<button class="btn s" onclick="calMove(-1)">‹</button><b class="ttl" style="font-size:20px">${y}년 ${mo}월</b><button class="btn s" onclick="calMove(1)">›</button><button class="btn s" onclick="U.calMonth='${TODAY.slice(0,7)}';U.pop=null;render()">이번 달</button><span class="sp"></span><span class="mute">날짜를 누르면 그날 진도가 말풍선으로 나와요</span></div>
   <div class="calbox"><div class="cal"><div class="calh">${'일월화수목금토'.split('').map(x=>`<div>${x}</div>`).join('')}</div><div class="calg">${cells}</div></div>
@@ -788,7 +815,7 @@ function popHTML(cls,ci,r,col,rowi){
   let h='';
   if(r.type==='lesson'){
     const it=r.item;
-    h=`<b>${mdw(r.date)} · ${r.no}회차</b><br><span class="k">대단원</span> ${esc(it.dae)}<br><span class="k">소단원</span> ${esc(lab(it))}<br><span class="k">진도</span> <b>${pg(it.from,it.to)}</b><br><span class="k">과제</span> ${it.hwFrom?`<b>${pg(it.hwFrom,it.hwTo)}</b>`:'없음'}<br><span class="k">성격</span> ${it.kind} · 난이도 ${it.lv}<br>${it.done?`<span style="color:#86efac">✓ 확정${it.actualTo!=null&&it.actualTo!==it.to?` (실제 ~p.${it.actualTo})`:''}</span>`:r.date<=TODAY?'<span style="color:#fca5a5">! 아직 진도 미확정</span>':'<span class="k">예정</span>'}${r.over?'<br><span style="color:#fca5a5">⚠ 완료 기한을 넘어요</span>':''}`;
+    h=`<b>${mdw(r.date)} · ${r.no}회차</b><br><span class="k">대단원</span> ${esc(it.dae)}<br><span class="k">소단원</span> ${esc(lab(it))}<br><span class="k">진도</span> <b>${pg(it.from,it.to)}</b><br><span class="k">과제</span> ${it.hwFrom?`<b>${pg(it.hwFrom,it.hwTo)}</b>`:'없음'}<br><span class="k">성격</span> ${it.kind} · 난이도 ${it.lv}<br>${it.done?`<span style="color:#86efac">✓ 확정${it.plan0?` (계획은 ${pg(it.plan0.from,it.plan0.to)})`:''}</span>`:r.date<=TODAY?'<span style="color:#fca5a5">! 아직 진도 미확정</span>':'<span class="k">예정</span>'}${r.over?'<br><span style="color:#fca5a5">⚠ 완료 기한을 넘어요</span>':''}`;
   }else if(r.type==='noprog')h=`<b>${mdw(r.date)}</b><br>${esc(r.note)} · 수업은 하지만 진도 없음`;
   else if(r.type==='delay')h=`<b>${mdw(r.date)}</b><br>전체 연기 (진도 못 나감)`;
   else h=`<b>${mdw(r.date)}</b><br>여유 주 · 일정이 밀렸을 때 쓰는 칸`;
@@ -941,7 +968,7 @@ function vPlan(){
   <div class="tblwrap" style="max-height:max(360px,calc(100dvh - 330px));overflow-y:auto;-webkit-overflow-scrolling:touch"><table class="pt"><tr><th>날짜</th><th>회차</th><th>대단원 · 소단원</th><th>진도</th><th>과제</th><th>성격</th><th></th></tr>
   ${rows.map(r=>{
     const now=r.date===TODAY?' now':'';
-    if(r.type==='lesson'){const it=r.item;return`<tr class="${(it.done?'dn':'')+(r.over?' ov':'')+now}"><td>${mdw(r.date)}</td><td>${r.no}</td><td><span class="mute">${esc(it.dae)}</span><br>${esc(lab(it))}</td><td>${pg(it.from,it.to)}${it.done&&it.actualTo!=null&&it.actualTo!==it.to?`<br><span class="tag u">실제 ~${it.actualTo}</span>`:''}</td><td>${it.hwFrom?pg(it.hwFrom,it.hwTo):'<span class="mute">-</span>'}</td><td><span class="tag ${KCOL[it.kind]||'g'}">${it.kind}</span> <span class="mute">${it.lv}</span></td><td><button class="btn s" onclick="editItem(${ci},${r.idx})">수정</button></td></tr>`}
+    if(r.type==='lesson'){const it=r.item;return`<tr class="${(it.done?'dn':'')+(r.over?' ov':'')+now}"><td>${mdw(r.date)}</td><td>${r.no}</td><td><span class="mute">${esc(it.dae)}</span><br>${esc(lab(it))}</td><td>${pg(it.from,it.to)}${it.plan0?`<br><span class="mute" style="font-size:12px">계획 ${pg(it.plan0.from,it.plan0.to)}</span>`:''}</td><td>${it.hwFrom?pg(it.hwFrom,it.hwTo):'<span class="mute">-</span>'}</td><td><span class="tag ${KCOL[it.kind]||'g'}">${it.kind}</span> <span class="mute">${it.lv}</span></td><td><button class="btn s" onclick="editItem(${ci},${r.idx})">수정</button></td></tr>`}
     if(r.type==='noprog')return`<tr class="np${now}"><td>${mdw(r.date)}</td><td>–</td><td colspan="5">${esc(r.note)} · 수업은 하지만 진도 없음</td></tr>`;
     if(r.type==='delay')return`<tr class="dl${now}"><td>${mdw(r.date)}</td><td>–</td><td colspan="5">전체 연기 (진도 못 나감)</td></tr>`;
     return`<tr class="sp"><td>${mdw(r.date)}</td><td>–</td><td colspan="5">여유 주 (일정이 밀렸을 때 쓰는 칸)</td></tr>`;
@@ -963,7 +990,7 @@ function saveItem(ci,idx){
   const it=planOf(U.cls,ci).items[idx],g=id=>num(document.getElementById(id).value);
   const f=g('e-f'),t=g('e-t');if(f==null||t==null||t<f){toast('진도 쪽을 확인해 주세요');return}
   const hf=g('e-hf'),ht=g('e-ht'),keep=hf===it.from&&ht===it.to&&it.hwFrom===hf&&it.hwTo===ht;   /* 과제 칸을 안 고쳤으면 진도를 따라간다 */
-  it.label=document.getElementById('e-l').value.trim()||it.label;it.from=f;it.to=t;it.hwFrom=keep?f:hf;it.hwTo=keep?t:hf==null?null:ht;
+  it.label=document.getElementById('e-l').value.trim()||it.label;it.from=f;it.to=t;it.hwFrom=keep?f:hf;it.hwTo=keep?t:hf==null?null:ht;if(it.done)it.actualTo=t;delete it.plan0;
   U.modal=null;save();render();
 }
 function applyReplan(){

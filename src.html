@@ -178,7 +178,8 @@ const addD=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return ds(d)};
 const dow=s=>pd(s).getDay();
 const md=s=>{const d=pd(s);return `${d.getMonth()+1}/${d.getDate()}`};
 const mdw=s=>`${md(s)}(${DOW[dow(s)]})`;
-const monOf=s=>addD(s,-((dow(s)+6)%7));
+const monOf=s=>addD(s,-((dow(s)+6)%7));   /* 새 반 시작일 기본값(월요일)에만 쓴다 */
+const wkOf=s=>addD(s,-dow(s));             /* 한 주의 첫날 = 일요일 */
 const TODAY=ds(new Date());
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>{const n=parseInt(String(v).replace(/[^\d]/g,''),10);return isNaN(n)?null:n};
@@ -351,7 +352,7 @@ const pStart=(cls,co)=>co.pstart&&co.pstart>cls.start?co.pstart:cls.start;
 const rangeTxt=co=>{const a=co.pfrom,b=co.pto;return a!=null&&b!=null?`p.${a}~${b}`:a!=null?`p.${a}~끝`:b!=null?`처음~p.${b}`:''};
 /* 과정별 수업 요일. co.days가 없으면 반 요일 전체.
    co.dlog=[{to,days}]: 도중에 요일을 바꿔도 이미 확정한 날(to까지)은 그때 요일로 둔다 */
-const dayTxt=a=>[1,2,3,4,5,6,0].filter(i=>a.includes(i)).map(i=>DOW[i]).join('·');
+const dayTxt=a=>[0,1,2,3,4,5,6].filter(i=>a.includes(i)).map(i=>DOW[i]).join('·');
 function cDays(cls,co){const a=(co.days||[]).filter(i=>cls.days.includes(i));return a.length?a:cls.days}
 function cOn(cls,co,d){const g=(co.dlog||[]).find(x=>d<=x.to);return(g?g.days:cDays(cls,co)).includes(dow(d))}
 const cPart=(cls,co)=>cDays(cls,co).length<cls.days.length;
@@ -529,7 +530,7 @@ function fixHw(o){
 /* ================= 집계 ================= */
 function rangeOf(p){
   if(p==='day')return[U.ndate||TODAY,U.ndate||TODAY];
-  if(p==='week'){const m=monOf(TODAY);return[m,addD(m,5)]}
+  if(p==='week'){const m=wkOf(TODAY);return[m,addD(m,6)]}
   if(p==='month'){const d=pd(TODAY);return[ds(new Date(d.getFullYear(),d.getMonth(),1)),ds(new Date(d.getFullYear(),d.getMonth()+1,0))]}
   return['2000-01-01','2099-12-31'];
 }
@@ -607,7 +608,7 @@ function setP(p){U.period=p;render()}
 /* ----- 체크표 ----- */
 const BK=['d','u','f','x'],ST=['d','w','m'];
 const BKL={d:'완료',u:'미채점',f:'오답수정',x:'미실시'},STL={d:'완료',w:'미흡',m:'미제출'};
-function weekDays(cls,d){const m=monOf(d),a=[];for(let i=0;i<7;i++){const x=addD(m,i);if(cls.days.includes(dow(x))&&!isOff(x))a.push(x)}return a}
+function weekDays(cls,d){const m=wkOf(d),a=[];for(let i=0;i<7;i++){const x=addD(m,i);if(cls.days.includes(dow(x))&&!isOff(x))a.push(x)}return a}
 function vCheck(){
   const cls=curCls();
   if(!cls){setTop('<h2>체크표</h2>');return setBody(noClass())}
@@ -616,7 +617,7 @@ function vCheck(){
   const d=U.date;
   setTop(`<h2>체크표</h2>${clsChips('setCls',cls.id)}<span class="sp"></span><div class="seg"><button class="${U.view==='tbl'?'on':''}" onclick="U.view='tbl';U.pop=null;render()">체크</button><button class="${U.view==='cal'?'on':''}" onclick="U.view='cal';U.pop=null;render()">달력</button></div>`);
   if(U.view==='cal')return calView(cls);
-  const nav=`<div class="row" style="display:flex;gap:6px;align-items:center;margin-bottom:10px;flex-wrap:wrap"><button class="btn s" onclick="U.date=addD(monOf(U.date),-7);render()">‹ 지난 주</button>${wk.map(x=>`<button class="chip ${x===d?'on':''}" onclick="U.date='${x}';render()">${mdw(x)}</button>`).join('')||'<span class="mute">이 주에는 수업이 없어요</span>'}<button class="btn s" onclick="U.date=addD(monOf(U.date),7);render()">다음 주 ›</button><span class="sp"></span><button class="btn s" onclick="U.date='${TODAY}';render()">오늘</button><button class="btn s p" onclick="document.getElementById('confp')&&document.getElementById('confp').scrollIntoView({behavior:'smooth'})">수업 후 · 진도 확정 ↓</button></div>`;
+  const nav=`<div class="row" style="display:flex;gap:6px;align-items:center;margin-bottom:10px;flex-wrap:wrap"><button class="btn s" onclick="U.date=addD(wkOf(U.date),-7);render()">‹ 지난 주</button>${wk.map(x=>`<button class="chip ${x===d?'on':''}" onclick="U.date='${x}';render()">${mdw(x)}</button>`).join('')||'<span class="mute">이 주에는 수업이 없어요</span>'}<button class="btn s" onclick="U.date=addD(wkOf(U.date),7);render()">다음 주 ›</button><span class="sp"></span><button class="btn s" onclick="U.date='${TODAY}';render()">오늘</button><button class="btn s p" onclick="document.getElementById('confp')&&document.getElementById('confp').scrollIntoView({behavior:'smooth'})">수업 후 · 진도 확정 ↓</button></div>`;
   if(!wk.length)return setBody(nav);
   const hasPlan=cls.courses.some((_,i)=>planOf(cls.id,i));
   const dl=(DB.delays[cls.id]||[]).includes(d),prevD=prevLessonDate(cls,d);
@@ -737,7 +738,7 @@ function calView(cls){
   if(!plan)return setBody(`<div style="margin-bottom:10px">${seg}</div><div class="card empty">이 과정은 아직 진도 계획이 없어요.<br><br><button class="btn p" onclick="go('setup')">초기 세팅으로 가기</button></div>`);
   const rows=schedule(cls,ci),map={};rows.forEach(r=>map[r.date]=r);
   const cols=daeColors(plan),colOf=dae=>PAL[Math.max(0,cols.indexOf(dae))%PAL.length];
-  const[y,mo]=U.calMonth.split('-').map(Number),first=new Date(y,mo-1,1),dim=new Date(y,mo,0).getDate(),off=(first.getDay()+6)%7;
+  const[y,mo]=U.calMonth.split('-').map(Number),first=new Date(y,mo-1,1),dim=new Date(y,mo,0).getDate(),off=first.getDay();
   const dto=doneTo(plan);
   const lastDoneDate=(()=>{let x=null;rows.forEach(r=>{if(r.type==='lesson'&&r.item.done)x=r.date});return x})();
   let cells='';
@@ -769,7 +770,7 @@ function calView(cls){
   const planned=(()=>{let x=0;rows.forEach(r=>{if(r.type==='lesson'&&r.date<=TODAY)x=Math.max(x,r.item.to)});return x})();
   const gap=dto-planned,unconf=rows.filter(r=>r.type==='lesson'&&!r.item.done&&r.date<=TODAY).length;
   setBody(`<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap">${seg}<button class="btn s" onclick="calMove(-1)">‹</button><b class="ttl" style="font-size:20px">${y}년 ${mo}월</b><button class="btn s" onclick="calMove(1)">›</button><button class="btn s" onclick="U.calMonth='${TODAY.slice(0,7)}';U.pop=null;render()">이번 달</button><span class="sp"></span><span class="mute">날짜를 누르면 그날 진도가 말풍선으로 나와요</span></div>
-  <div class="calbox"><div class="cal"><div class="calh">${'월화수목금토일'.split('').map(x=>`<div>${x}</div>`).join('')}</div><div class="calg">${cells}</div></div>
+  <div class="calbox"><div class="cal"><div class="calh">${'일월화수목금토'.split('').map(x=>`<div>${x}</div>`).join('')}</div><div class="calg">${cells}</div></div>
   <div><div class="card legend"><h3>대단원 진행</h3>${prog}</div>
   <div class="card"><h3>지금 어디까지?</h3><div>확정 진도 <b>${dto?`p.${dto}`:'없음'}</b></div><div class="mute">오늘까지 계획 ${planned?`p.${planned}`:'-'} ${dto&&planned?`(${gap>=0?'+':''}${gap}쪽)`:''}</div>${unconf?`<div class="banner" style="margin:8px 0 0">진도를 확정하지 않은 지난 수업 ${unconf}회가 있어요. 달력에서 <b style="color:var(--m)">!</b> 표시를 확인하세요.</div>`:''}</div></div></div>`);
 }
@@ -896,7 +897,7 @@ function vNotice(){
   if(!U.nsel||!cls.students.find(s=>s.id===U.nsel))U.nsel=cls.students[0].id;
   const list=cls.students.map(s=>({s,st:statsFor(cls.id,s.id,f,t)}));
   const cur=cls.students.find(s=>s.id===U.nsel),msg=msgFor(cls,cur,p,U.encour);
-  const dayBar=p==='day'?`<div class="card" style="margin-bottom:12px"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><b>날짜</b>${weekDays(cls,U.ndate).map(x=>`<button class="chip ${x===U.ndate?'on':''}" onclick="setNdate('${x}')">${mdw(x)}</button>`).join('')}<input type="date" value="${U.ndate}" onchange="setNdate(this.value)"><button class="btn s" onclick="setNdate(addD(monOf(U.ndate),-7))">‹ 지난 주</button></div><textarea style="height:60px;margin-top:8px;width:100%" placeholder="이 날 전체에게 전할 말 (선택) — 예: 다음 시간 단원평가 있어요" oninput="setDnote(this.value)">${esc(((DB.dnote||{})[cls.id]||{})[U.ndate]||'')}</textarea></div>`:'';
+  const dayBar=p==='day'?`<div class="card" style="margin-bottom:12px"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><b>날짜</b>${weekDays(cls,U.ndate).map(x=>`<button class="chip ${x===U.ndate?'on':''}" onclick="setNdate('${x}')">${mdw(x)}</button>`).join('')}<input type="date" value="${U.ndate}" onchange="setNdate(this.value)"><button class="btn s" onclick="setNdate(addD(wkOf(U.ndate),-7))">‹ 지난 주</button></div><textarea style="height:60px;margin-top:8px;width:100%" placeholder="이 날 전체에게 전할 말 (선택) — 예: 다음 시간 단원평가 있어요" oninput="setDnote(this.value)">${esc(((DB.dnote||{})[cls.id]||{})[U.ndate]||'')}</textarea></div>`:'';
   setBody(`${dayBar}<div class="ntc">
   <div class="card" style="padding:10px"><div class="mute" style="padding:4px 8px">학생별로 한 통씩 (${cls.students.length}명)</div>${list.map(r=>`<div class="stu ${U.nsel===r.s.id?'on':''}" onclick="U.nsel='${r.s.id}';render()"><b>${esc(r.s.name)}</b><span class="sp"></span>${r.st.total?`<span class="tag ${r.st.total>=4?'m':'w'}">${r.st.total}</span>`:r.st.n?'<span class="tag d">완료</span>':'<span class="tag g">기록 없음</span>'}</div>`).join('')}</div>
   <div style="display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap">
@@ -995,7 +996,7 @@ function formRows(cls,ci){
 }
 function formHTML(cls,ci){
   const F=formDefaults(cls,ci),rows=formRows(cls,ci);
-  const wk=[];const idx={};rows.forEach(r=>{const m=monOf(r.date);if(idx[m]==null){idx[m]=wk.length;wk.push([])}wk[idx[m]].push(r)});
+  const wk=[];const idx={};rows.forEach(r=>{const m=wkOf(r.date);if(idx[m]==null){idx[m]=wk.length;wk.push([])}wk[idx[m]].push(r)});
   const pages=[];for(let i=0,first=true;i<wk.length;first=false){const n=first?5:8;pages.push(wk.slice(i,i+n));i+=n}
   if(!pages.length)pages.push([]);
   let wn=0;
@@ -1040,12 +1041,12 @@ function vSetup(){
   <div class="stepper">${steps.map((s,i)=>`<button class="stp ${U.step===i+1?'on':U.step>i+1?'done':''}" onclick="U.step=${i+1};render()">${s}</button>`).join('')}</div>`;
   if(U.step===1){
     h+=`<div class="grid2"><div class="card"><label class="lb">반 이름</label><input value="${esc(cls.name)}" oninput="cls_(this,'name')" style="width:100%;margin-bottom:12px">
-    <label class="lb">수업 요일</label><div class="chips" style="margin-bottom:12px">${[1,2,3,4,5,6,0].map(i=>`<button class="chip ${cls.days.includes(i)?'on':''}" onclick="togDay(${i})">${DOW[i]}</button>`).join('')}</div>
+    <label class="lb">수업 요일</label><div class="chips" style="margin-bottom:12px">${[0,1,2,3,4,5,6].map(i=>`<button class="chip ${cls.days.includes(i)?'on':''}" onclick="togDay(${i})">${DOW[i]}</button>`).join('')}</div>
     <label class="lb">수업 시작일 (이 날부터 계획을 깔아요)</label><input type="date" value="${cls.start}" onchange="cls_(this,'start',1)" style="margin-bottom:12px">
     <label class="lb">과정 (한 수업에서 최대 3개)</label>
     ${cls.courses.map((c,i)=>`<div style="border:1px solid var(--line);border-radius:12px;padding:8px;margin-bottom:8px"><div style="display:flex;gap:6px;margin-bottom:6px"><span class="tag v" style="align-self:center">과정${i+1}</span><input value="${esc(c.name)}" placeholder="교재 이름" oninput="crs_(${i},'name',this.value)" style="flex:1;min-width:0"><input value="${esc(c.short||'')}" placeholder="짧은 이름" oninput="crs_(${i},'short',this.value)" style="width:90px">${cls.courses.length>1?`<button class="btn s d" onclick="delCourse(${i})">삭제</button>`:''}</div>
     <div style="display:flex;gap:6px;align-items:center"><select onchange="crs_(${i},'role',this.value)">${ROLES.map(r=>`<option ${c.role===r?'selected':''}>${r}</option>`).join('')}</select><span class="mute">완료 기한</span><input type="date" value="${c.deadline}" onchange="crs_(${i},'deadline',this.value,1)"></div>
-    ${cls.courses.length>1&&cls.days.length>1?`<div style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap"><span class="mute">나가는 요일</span>${[1,2,3,4,5,6,0].filter(x=>cls.days.includes(x)).map(x=>`<button class="chip ${cDays(cls,c).includes(x)?'on':''}" style="padding:6px 13px" onclick="togCDay(${i},${x})">${DOW[x]}</button>`).join('')}<span class="mute">${cPart(cls,c)?'고른 요일에만 나가요':'수업마다 나가요'}</span></div>${(()=>{const a=planOf(cls.id,i)&&autoInfo(cls,i);return a&&a.slots!==a.undone?`<div class="mute" style="margin-top:4px;color:var(--w)">남은 수업칸 ${a.slots}회, 계획 ${a.undone}회예요. <a href="#" onclick="U.cls='${cls.id}';U.ci=${i};U.pv='list';go('plan');return false"><b>계획표</b></a>에서 자동 재분배를 눌러 주세요.</div>`:''})()}`:''}
+    ${cls.courses.length>1&&cls.days.length>1?`<div style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap"><span class="mute">나가는 요일</span>${[0,1,2,3,4,5,6].filter(x=>cls.days.includes(x)).map(x=>`<button class="chip ${cDays(cls,c).includes(x)?'on':''}" style="padding:6px 13px" onclick="togCDay(${i},${x})">${DOW[x]}</button>`).join('')}<span class="mute">${cPart(cls,c)?'고른 요일에만 나가요':'수업마다 나가요'}</span></div>${(()=>{const a=planOf(cls.id,i)&&autoInfo(cls,i);return a&&a.slots!==a.undone?`<div class="mute" style="margin-top:4px;color:var(--w)">남은 수업칸 ${a.slots}회, 계획 ${a.undone}회예요. <a href="#" onclick="U.cls='${cls.id}';U.ci=${i};U.pv='list';go('plan');return false"><b>계획표</b></a>에서 자동 재분배를 눌러 주세요.</div>`:''})()}`:''}
     <div style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap"><span class="mute">계획할 쪽</span><input type="number" placeholder="처음" value="${c.pfrom??''}" onchange="crsN_(${i},'pfrom',this)" style="width:84px"><span>~</span><input type="number" placeholder="끝" value="${c.pto??''}" onchange="crsN_(${i},'pto',this)" style="width:84px"><span class="mute">계획 시작일</span><input type="date" value="${c.pstart||''}" onchange="crs_(${i},'pstart',this.value,1)"><button class="btn s" onclick="crs_(${i},'pstart',nextLessonFrom(clsOf(U.sc),clsOf(U.sc).courses[${i}]),1)">오늘 이후 첫 수업일</button></div>
     <div class="mute" style="margin-top:4px">이미 나간 교재면 나간 쪽 다음 쪽을 ‘처음’에 적고 계획 시작일을 정하세요. 비우면 책 처음~끝, 수업 시작일부터예요.${c.pstart&&c.pstart>cls.start?` <b style="color:var(--pri)">→ ${rangeTxt(c)||'전체'} · ${md(c.pstart)}부터</b>`:rangeTxt(c)?` <b style="color:var(--pri)">→ ${rangeTxt(c)}</b>`:''}</div></div>`).join('')}
     ${(()=>{const no=cls.days.filter(x=>!cls.courses.some(c=>cDays(cls,c).includes(x)));return no.length?`<div class="banner">${dayTxt(no)}요일에 나가는 과정이 없어요. 위에서 요일을 골라 주세요.</div>`:''})()}

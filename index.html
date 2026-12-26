@@ -325,6 +325,39 @@ function applyRebalance(cid,ci,idx,actualTo,extra){
   else plan.items.splice(idx+1,plan.items.length,...pv.items);
   return pv;
 }
+/* ===== 확정 되돌리기 =====
+   확정할 때 it.undo={b:확정 전 회차들, t:뒤 회차까지 담았는지, h:확정 직후 모습의 해시}를 남긴다.
+   그 뒤로 바뀐 것이 없으면(h가 같으면) 확정 전 계획을 그대로 되살리고, 바뀌었거나 예전에 확정해 undo가 없으면
+   이 회차만 계획 쪽으로 돌리고 뒤를 다시 나눈다 */
+const bareItems=(plan,idx,t)=>JSON.parse(JSON.stringify(plan.items.slice(idx,t?plan.items.length:idx+1).map(({undo,...x})=>x)));
+const undoSig=(plan,idx,t)=>hsh(JSON.stringify(bareItems(plan,idx,t)));
+const undoOk=(plan,idx)=>{const u=plan.items[idx].undo;return!!u&&u.h===undoSig(plan,idx,u.t)};
+function confirmItem(cid,ci,idx,to,extra){
+  const plan=planOf(cid,ci),it=plan.items[idx],was=bareItems(plan,idx,true),old=it.undo,ok=undoOk(plan,idx);
+  let t=to!==it.to||!!extra,b=null;
+  if(!it.done)b=was;
+  else if(ok){b=old.t?old.b:[old.b[0],...was.slice(1)];t=t||old.t}   /* 확정한 것을 고쳐 다시 확정해도 맨 처음 확정 전으로 돌아간다 */
+  if(to!==it.to||extra){const r=applyRebalance(cid,ci,idx,to,extra);if(r.err)return r}
+  setRange(plan,it,it.from,to);it.actualTo=to;it.done=true;delete it.undo;
+  if(b)it.undo={b:t?b:b.slice(0,1),t,h:undoSig(plan,idx,t)};
+  plan.items.filter(x=>x.undo&&x.undo.t).slice(0,-5).forEach(x=>{delete x.undo});   /* 저장 공간: 뒤 회차까지 담은 것은 최근 5개만 */
+  return{};
+}
+/* 되돌리면 어떻게 되는지(적용 안 함) */
+function undoInfo(cid,ci,idx){
+  const plan=planOf(cid,ci),it=plan.items[idx];
+  if(undoOk(plan,idx)){const b=it.undo.b[0];return{exact:true,from:b.from,to:b.to,tail:it.undo.t}}
+  const to=Math.max(it.from,planTo(it)),tail=to!==it.to;
+  return{exact:false,from:it.from,to,tail,err:tail?previewRebalance(cid,ci,idx,to,false).err:undefined};
+}
+function undoItem(cid,ci,idx){
+  const plan=planOf(cid,ci),it=plan.items[idx],u=undoInfo(cid,ci,idx);
+  if(u.err)return u;
+  if(u.exact){plan.items.splice(idx,it.undo.t?plan.items.length:1,...it.undo.b);return u}
+  if(u.tail){applyRebalance(cid,ci,idx,u.to,false);setRange(plan,it,it.from,u.to)}
+  it.done=false;delete it.actualTo;delete it.undo;
+  return u;
+}
 
 /* ===== 일정이 바뀐 뒤 남은 회차를 AI 없이 다시 나눔 ===== */
 function autoInfo(cls,ci){
@@ -390,7 +423,7 @@ function nextLessonFrom(cls,co){for(let i=0;i<60;i++){const d=addD(TODAY,i);if(c
 function schedule(cls,ci){
   const plan=planOf(cls.id,ci),co=cls.courses[ci];
   if(!plan)return[];
-  const dl=DB.delays[cls.id]||[],rows=[];let k=0;
+  const dl=DB.delays[cls.id]||[],cdl=co.dl||[],rows=[];let k=0;   /* dl: 전체 연기한 날, cdl: 이 과정만 연기한 날 */
   const lim=addD(co.deadline,150);
   for(let d=pStart(cls,co);d<=lim;d=addD(d,1)){
     if(!cOn(cls,co,d))continue;
@@ -399,12 +432,13 @@ function schedule(cls,ci){
     if(over&&k>=plan.items.length)break;
     const np=isNoProg(d);
     if(np){rows.push({date:d,type:'noprog',note:np.title||'진도 없음',over});continue}
-    if(dl.includes(d)){rows.push({date:d,type:'delay',over});continue}
+    if(dl.includes(d)||cdl.includes(d)){rows.push({date:d,type:'delay',part:!dl.includes(d),over});continue}
     if(k<plan.items.length){rows.push({date:d,type:'lesson',no:k+1,idx:k,item:plan.items[k],over});k++}
     else rows.push({date:d,type:'spare',over});
   }
   return rows;
 }
+const dlTxt=r=>r.part?'이 과정만 연기':'전체 연기';
 function availCount(cls,co){
   const cut=addD(co.deadline,-7*(cls.buffer??1));let n=0,all=0;
   for(let d=pStart(cls,co);d<=co.deadline;d=addD(d,1)){
@@ -657,7 +691,7 @@ function vCheck(){
   const nums=(prevD&&DB.oassign[cls.id]&&DB.oassign[cls.id][prevD])||[];
   const info=cls.courses.map((co,ci)=>{
     const{now,prev}=infoOn(cls,ci,d);
-    const nowT=!planOf(cls.id,ci)?'<span class="mute">계획 없음</span>':!cOn(cls,co,d)?`<span class="mute">이 과정이 없는 날 (${dayTxt(cDays(cls,co))}에 나가요)</span>`:!now?'-':now.type==='lesson'?`<b>${esc(lab(now.item))}</b> ${pg(now.item.from,now.item.to)}${now.item.hwFrom?` · 오늘 낼 과제 <b>${pg(now.item.hwFrom,now.item.hwTo)}</b>`:''}`:now.type==='noprog'?`<b>${esc(now.note)}</b> (진도 없음)`:now.type==='delay'?'<b>전체 연기</b> (진도 없음)':'여유 주';
+    const nowT=!planOf(cls.id,ci)?'<span class="mute">계획 없음</span>':!cOn(cls,co,d)?`<span class="mute">이 과정이 없는 날 (${dayTxt(cDays(cls,co))}에 나가요)</span>`:!now?'-':now.type==='lesson'?`<b>${esc(lab(now.item))}</b> ${pg(now.item.from,now.item.to)}${now.item.hwFrom?` · 오늘 낼 과제 <b>${pg(now.item.hwFrom,now.item.hwTo)}</b>`:''}`:now.type==='noprog'?`<b>${esc(now.note)}</b> (진도 없음)`:now.type==='delay'?`<b>${dlTxt(now)}</b> (진도 없음)`:'여유 주';
     const prevT=prev?`<b>${esc(lab(prev.item))}</b> ${pg(prev.item.from,prev.item.to)}${prev.item.hwFrom?` · 채점할 과제 <b>${pg(prev.item.hwFrom,prev.item.hwTo)}</b>`:''}`:'-';
     return`<div class="ccol"><span class="mute">${cls.courses.length>1?`과정${ci+1} · `:''}${esc(co.name)}</span><br><span class="mute">지난 시간</span> ${prevT}<br><span class="mute">이번 시간</span> ${nowT}</div>`;
   }).join('');
@@ -676,7 +710,7 @@ function vCheck(){
   ${hasPlan?'':`<div class="banner">진도 계획이 아직 없어요. <a href="#" onclick="go('setup');return false"><b>초기 세팅</b></a>에서 AI 결과를 붙여넣어 주세요.</div>`}
   <div class="card common" style="grid-template-columns:repeat(${nc},1fr)">${info}</div>
   <div class="tblwrap"><table class="ck" style="min-width:${colw}px"><colgroup><col style="width:${pc(nw)}">${cls.courses.map(()=>`<col style="width:${pc(cw)}"><col style="width:${pc(cw)}">`).join('')}<col style="width:${pc(ow)}"><col style="width:${pc(cw)}"></colgroup><thead>${head1}${head2}</thead><tbody>${rows}</tbody></table></div>
-  <div style="display:flex;gap:10px;align-items:center;margin:10px 0;flex-wrap:wrap"><span class="mute" style="flex:1;min-width:300px">교재는 눌러서 완료 → 미채점 → 오답수정 → 미실시 → 빈칸, 시그니처노트·그릿노트는 완료 → 미흡 → 미제출 → 빈칸 순서로 바뀌어요. 웁스노트는 해 온 번호를 켜고, 옆 칸을 누르면 미제출이나 빈칸이 돼요. <b>빈칸(–)은 기록과 통계에서 빠져요.</b></span><button class="btn" onclick="fillBlank()">빈 칸 전부 완료로</button><button class="btn w" style="white-space:nowrap" onclick="delay()">진도 못 나감 → 전체 연기</button></div>
+  <div style="display:flex;gap:10px;align-items:center;margin:10px 0;flex-wrap:wrap"><span class="mute" style="flex:1;min-width:300px">교재는 눌러서 완료 → 미채점 → 오답수정 → 미실시 → 빈칸, 시그니처노트·그릿노트는 완료 → 미흡 → 미제출 → 빈칸 순서로 바뀌어요. 웁스노트는 해 온 번호를 켜고, 옆 칸을 누르면 미제출이나 빈칸이 돼요. <b>빈칸(–)은 기록과 통계에서 빠져요.</b></span><button class="btn" onclick="fillBlank()">빈 칸 전부 완료로</button><button class="btn w" style="white-space:nowrap" onclick="delay()">${dl?'전체 연기 취소':'진도 못 나감 → 전체 연기'}</button></div>
   ${confirmPanel(cls,d)}`);
 }
 function cell(sid,f,i,v){const k=v||'n';const lb=f==='bk'?BKL:STL;return`<button class="cell ${k}" onclick="cyc('${sid}','${f}',${i})">${v?lb[v]:'–'}</button>`}
@@ -708,11 +742,30 @@ function fillBlank(){
     if(nums.length&&r.op==null){r.oset=[...nums];r.op='d'}});
   save();render();
 }
+/* 연기를 켜고 끄면 그날 뒤 회차의 날짜가 움직인다. 이미 확정한 회차가 걸리면 막거나 물어본다 */
+function dlCheck(cls,cis,d,on){
+  const nm=ci=>cls.courses[ci].short||cls.courses[ci].name,L=cis.map(ci=>({ci,done:schedule(cls,ci).filter(r=>r.type==='lesson'&&r.item.done&&r.date>=d)}));
+  const same=on?L.filter(x=>x.done.some(r=>r.date===d)):[];
+  if(same.length){toast(`${same.map(x=>nm(x.ci)).join(', ')}: 이 날 진도를 이미 확정했어요. ‘확정 되돌리기’를 먼저 눌러 주세요`);return false}
+  const later=L.filter(x=>x.done.length);
+  return!later.length||confirm(`${later.map(x=>`${nm(x.ci)} ${x.done.map(r=>md(r.date)).join(', ')}`).join(' / ')} 수업은 이미 확정했어요. 확정한 회차의 날짜도 함께 옮겨져요. 계속할까요?`);
+}
 function delay(){
-  const dl=DB.delays[U.cls]=DB.delays[U.cls]||[];
-  if(!dl.includes(U.date)){dl.push(U.date);toast('전체 연기: 이후 회차가 한 칸씩 밀렸어요 (개별 결석은 재분배하지 않아요)')}
-  else{DB.delays[U.cls]=dl.filter(x=>x!==U.date);toast('연기를 취소했어요')}
+  const cls=clsOf(U.cls),d=U.date,dl=DB.delays[U.cls]||[],on=!dl.includes(d);
+  const cis=cls.courses.map((_,i)=>i).filter(i=>planOf(cls.id,i)&&cOn(cls,cls.courses[i],d)&&!(on&&(cls.courses[i].dl||[]).includes(d)));
+  if(!dlCheck(cls,cis,d,on))return;
+  if(on){DB.delays[U.cls]=[...dl,d];cls.courses.forEach(co=>setDl(co,d,false));toast('전체 연기: 이후 회차가 한 칸씩 밀렸어요 (개별 결석은 재분배하지 않아요)')}
+  else{DB.delays[U.cls]=dl.filter(x=>x!==d);toast('연기를 취소했어요')}
   save();render();
+}
+function setDl(co,d,on){const a=(co.dl||[]).filter(x=>x!==d);if(on)a.push(d);if(a.length)co.dl=a.sort();else delete co.dl}
+/* 과정 하나만 연기하거나 취소. 전체 연기한 날에 하나만 취소하면 나머지 과정의 연기는 그대로 둔다 */
+function delayC(ci,on){
+  const cls=clsOf(U.cls),d=U.date,co=cls.courses[ci],nm=co.short||co.name;
+  if(!dlCheck(cls,[ci],d,on))return;
+  const all=DB.delays[cls.id]||[];
+  if(!on&&all.includes(d)){DB.delays[cls.id]=all.filter(x=>x!==d);cls.courses.forEach((c,i)=>{if(i!==ci&&cOn(cls,c,d))setDl(c,d,true)})}
+  setDl(co,d,on);save();render();toast(on?`${nm}만 연기했어요. 이 과정의 뒤 회차가 한 칸씩 밀렸어요`:`${nm} 연기를 취소했어요`);
 }
 function setCls(id){U.cls=id;U.nsel=null;U.ci=0;U.pop=null;render()}
 
@@ -724,7 +777,12 @@ function confState(ci,row){
 }
 function confirmPanel(cls,d){
   const parts=cls.courses.map((co,ci)=>{
-    const plan=planOf(cls.id,ci),{now}=infoOn(cls,ci,d);
+    const plan=planOf(cls.id,ci),{now,rows}=infoOn(cls,ci,d);
+    const cn=`<b>${cls.courses.length>1?`과정${ci+1} · `:''}${esc(co.short||co.name)}</b>`;
+    if(plan&&now&&now.type==='delay'){
+      const ov=rows.filter(r=>r.type==='lesson'&&r.over).length;
+      return`<div style="padding:10px 0;border-top:1px solid var(--line)"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${cn}<span class="tag m">${dlTxt(now)}</span><span class="mute">뒤 회차가 한 칸씩 밀렸어요${ov?` · <b style="color:var(--m)">${ov}회가 기한(${md(co.deadline)})을 넘어요. 계획표에서 자동 재분배를 눌러 주세요</b>`:''}</span><span class="sp"></span><button class="btn" onclick="delayC(${ci},false)">연기 취소</button></div></div>`;
+    }
     if(!plan||!now||now.type!=='lesson')return'';
     const it=now.item,c=confState(ci,now),diff=c.to-it.to,pd0=c.to-planTo(it);
     const status=pd0===0?'<span class="tag d">계획대로</span>':pd0>0?`<span class="tag u">더 나감 +${pd0}쪽</span>`:`<span class="tag m">덜 나감 ${pd0}쪽</span>`;
@@ -735,26 +793,31 @@ function confirmPanel(cls,d){
       pv=later?`<div class="banner" style="margin:8px 0 0">${r.err?esc(r.err):'뒤에 이미 확정한 회차가 있어요. 그 확정은 그대로 두고 그 앞까지만 맞춰요.'}</div>`:`<div class="card" style="background:#f8fafc;margin:8px 0 0"><b>미리보기</b> <span class="mute">남은 ${r.oldCount}회 → ${r.items.length}회 · p.${c.to+1}~${r.left??'끝'}</span> ${r.done?'<span class="tag d">교재 끝!</span>':`<span class="tag ${Math.abs(r.diff)>25?'w':'g'}">회차 평균 분량 ${r.diff>0?'+':''}${r.diff}%</span>`}
       <div class="mute" style="margin-top:4px">${r.items.slice(0,3).map(x=>`${esc(lab(x))} ${pg(x.from,x.to)}`).join(' / ')}${r.items.length>3?' …':''}</div></div>`;
     }
-    return`<div style="padding:10px 0;border-top:1px solid var(--line)"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>${cls.courses.length>1?`과정${ci+1} · `:''}${esc(co.short||co.name)}</b><span class="mute">계획 ${pg(it.plan0?it.plan0.from:it.from,planTo(it))}</span>
+    return`<div style="padding:10px 0;border-top:1px solid var(--line)"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${cn}<span class="mute">계획 ${pg(it.plan0?it.plan0.from:it.from,planTo(it))}</span>
       <span class="sp"></span>${status}${it.done?'<span class="tag g">확정됨</span>':''}
-      <span class="mute">실제로 나간 끝 쪽</span><button class="btn s" onclick="confStep(${ci},-1)">−</button><input type="number" value="${c.to}" style="width:84px;text-align:center" onchange="confSet(${ci},this.value)"><button class="btn s" onclick="confStep(${ci},1)">+</button>
-      <button class="btn s" onclick="confSet(${ci},${planTo(it)})">계획대로</button></div>
+      <span style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="mute">실제로 나간 끝 쪽</span><button class="btn s" onclick="confStep(${ci},-1)">−</button><input type="number" value="${c.to}" style="width:84px;text-align:center" onchange="confSet(${ci},this.value)"><button class="btn s" onclick="confStep(${ci},1)">+</button>
+      <button class="btn s" onclick="confSet(${ci},${planTo(it)})">계획대로</button></span></div>
       ${diff<0&&!later?`<label style="display:block;margin-top:6px"><input type="checkbox" ${c.extra?'checked':''} onchange="confExtra(${ci},this.checked)"> 남은 회차를 하나 늘려서 (여유 주 사용) 나누기</label>`:''}
       ${pv}
-      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" ${bad?'disabled':''} onclick="applyConf(${ci})">${diff||c.extra?'확정하고 뒤 계획 다시 나누기':'오늘 진도 확정'}</button>${(diff||c.extra)&&!later?`<button class="btn" onclick="copyReplan(${ci})">AI에게 다시 짜 달라고 요청 (프롬프트 복사)</button>`:''}</div></div>`;
+      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">${it.done&&!diff&&!c.extra?'':`<button class="btn p" ${bad?'disabled':''} onclick="applyConf(${ci})">${diff||c.extra?'확정하고 뒤 계획 다시 나누기':'오늘 진도 확정'}</button>`}${it.done?`<button class="btn" onclick="undoConf(${ci})">↩ 확정 되돌리기</button>`:cls.courses.length>1?`<button class="btn w" onclick="delayC(${ci},true)">이 과정만 연기</button>`:''}${(diff||c.extra)&&!later?`<button class="btn" onclick="copyReplan(${ci})">AI에게 다시 짜 달라고 요청 (프롬프트 복사)</button>`:''}</div></div>`;
   }).join('');
   if(!parts)return'';
-  return`<div class="card" id="confp"><h3>수업 후 · 오늘 진도 확정</h3><div class="mute">실제로 더 나가거나 덜 나갔으면 끝 쪽을 고쳐 주세요. 앱이 AI가 준 분량 지도(성격·난이도·가중치)로 뒤 회차를 다시 나눠요.</div>${parts}</div>`;
+  return`<div class="card" id="confp"><h3>수업 후 · 오늘 진도 확정</h3><div class="mute">실제로 더 나가거나 덜 나갔으면 끝 쪽을 고쳐 주세요. 앱이 AI가 준 분량 지도(성격·난이도·가중치)로 뒤 회차를 다시 나눠요.${cls.courses.length>1?' 못 나간 과정은 그 과정만 연기할 수 있어요.':''}</div>${parts}</div>`;
 }
 function confStep(ci,n){const cls=clsOf(U.cls),{now}=infoOn(cls,ci,U.date),c=confState(ci,now);c.to=Math.max(now.item.from,c.to+n);render()}
 function confSet(ci,v){const cls=clsOf(U.cls),{now}=infoOn(cls,ci,U.date),c=confState(ci,now),n=num(v);if(n!=null)c.to=Math.max(now.item.from,n);render()}
 function confExtra(ci,v){const cls=clsOf(U.cls),{now}=infoOn(cls,ci,U.date);confState(ci,now).extra=v;render()}
 function applyConf(ci){
-  const cls=clsOf(U.cls),{now}=infoOn(cls,ci,U.date),c=confState(ci,now),it=now.item;
-  const diff=c.to-it.to;
-  if(diff!==0||c.extra){const r=applyRebalance(cls.id,ci,now.idx,c.to,c.extra);if(r.err)return toast(r.err)}
-  setRange(planOf(cls.id,ci),it,it.from,c.to);it.actualTo=c.to;
-  it.done=true;delete U.conf[U.cls+'|'+U.date+'|'+ci];save();render();toast(diff||c.extra?'확정하고 뒤 계획을 다시 나눴어요':'오늘 진도를 확정했어요');
+  const cls=clsOf(U.cls),{now}=infoOn(cls,ci,U.date),c=confState(ci,now),re=c.to!==now.item.to||c.extra;
+  const r=confirmItem(cls.id,ci,now.idx,c.to,c.extra);if(r.err)return toast(r.err);
+  delete U.conf[U.cls+'|'+U.date+'|'+ci];save();render();toast(re?'확정하고 뒤 계획을 다시 나눴어요':'오늘 진도를 확정했어요');
+}
+function undoConf(ci){
+  const cls=clsOf(U.cls),{now}=infoOn(cls,ci,U.date),it=now.item,u=undoInfo(cls.id,ci,now.idx);
+  if(u.err)return toast(u.err);
+  if(u.tail&&!confirm(`확정을 되돌릴까요?\n\n이 날 진도: ${pg(it.from,it.to)} → ${pg(u.from,u.to)}\n${u.exact?'뒤 계획도 확정하기 전 모습 그대로 돌아와요.':`뒤 계획은 p.${u.to+1}부터 다시 나눠요.`}\n학생 체크 기록은 바뀌지 않아요.`))return;
+  undoItem(cls.id,ci,now.idx);
+  delete U.conf[U.cls+'|'+U.date+'|'+ci];save();render();toast('확정을 되돌렸어요. 학생 체크 기록은 그대로예요');
 }
 function copyReplan(ci){
   const cls=clsOf(U.cls),{now}=infoOn(cls,ci,U.date),c=confState(ci,now),pv=previewRebalance(cls.id,ci,now.idx,c.to,c.extra);
@@ -789,7 +852,7 @@ function calView(cls){
       if(!it.done&&dt<=TODAY)inner+='<span class="mk no">!</span>';
       if(dt===lastDoneDate)inner+='<br><b style="font-size:11px">▶ 여기까지</b>';
     }else if(r&&r.type==='noprog'){cls2+=' np les';click=`onclick="popDay('${dt}')"`;inner+=`<span class="t1">${esc(r.note)}</span>진도 없음`}
-    else if(r&&r.type==='delay'){cls2+=' dl les';click=`onclick="popDay('${dt}')"`;inner+='<span class="t1">연기</span>'}
+    else if(r&&r.type==='delay'){cls2+=' dl les';click=`onclick="popDay('${dt}')"`;inner+=`<span class="t1">연기</span>${r.part?'이 과정만':''}`}
     else if(r&&r.type==='spare'){cls2+=' sp les';click=`onclick="popDay('${dt}')"`;inner+='<span class="t1">여유</span>'}
     if(U.pop===dt&&r)inner+=popHTML(cls,ci,r,col,rowi);
     cells+=`<div class="${cls2}" style="${style}" ${click}>${inner}</div>`;
@@ -817,7 +880,7 @@ function popHTML(cls,ci,r,col,rowi){
     const it=r.item;
     h=`<b>${mdw(r.date)} · ${r.no}회차</b><br><span class="k">대단원</span> ${esc(it.dae)}<br><span class="k">소단원</span> ${esc(lab(it))}<br><span class="k">진도</span> <b>${pg(it.from,it.to)}</b><br><span class="k">과제</span> ${it.hwFrom?`<b>${pg(it.hwFrom,it.hwTo)}</b>`:'없음'}<br><span class="k">성격</span> ${it.kind} · 난이도 ${it.lv}<br>${it.done?`<span style="color:#86efac">✓ 확정${it.plan0?` (계획은 ${pg(it.plan0.from,it.plan0.to)})`:''}</span>`:r.date<=TODAY?'<span style="color:#fca5a5">! 아직 진도 미확정</span>':'<span class="k">예정</span>'}${r.over?'<br><span style="color:#fca5a5">⚠ 완료 기한을 넘어요</span>':''}`;
   }else if(r.type==='noprog')h=`<b>${mdw(r.date)}</b><br>${esc(r.note)} · 수업은 하지만 진도 없음`;
-  else if(r.type==='delay')h=`<b>${mdw(r.date)}</b><br>전체 연기 (진도 못 나감)`;
+  else if(r.type==='delay')h=`<b>${mdw(r.date)}</b><br>${dlTxt(r)} (진도 못 나감)`;
   else h=`<b>${mdw(r.date)}</b><br>여유 주 · 일정이 밀렸을 때 쓰는 칸`;
   return`<div class="pop ${side} ${vert}" onclick="event.stopPropagation()">${h}</div>`;
 }
@@ -870,7 +933,7 @@ function dayMsg(cls,s,withEnc){
     if(!now)return;
     if(now.type==='lesson'){les.push(`· ${nm}${noticeLabel(now.item)} (${pg(now.item.from,now.item.to)})`);if(now.item.hwFrom!=null){const cx=nextLessonDate(cls,d,co);hw.push(`· ${nm}${pg(now.item.hwFrom,now.item.hwTo)}${cx&&cx!==nextLessonDate(cls,d)?` (${mdw(cx)}까지)`:''}`)}}
     else if(now.type==='noprog')les.push(`· ${now.note} (진도 없음)`);
-    else if(now.type==='delay')les.push('· 오늘은 진도를 나가지 않았어요');
+    else if(now.type==='delay')les.push(`· ${now.part?nm:''}오늘은 진도를 나가지 않았어요`);
   });
   const ops=(DB.oassign[cls.id]&&DB.oassign[cls.id][d])||[];
   if(ops.length)hw.push(`· 웁스노트 ${ops.join('·')}번`);
@@ -970,7 +1033,7 @@ function vPlan(){
     const now=r.date===TODAY?' now':'';
     if(r.type==='lesson'){const it=r.item;return`<tr class="${(it.done?'dn':'')+(r.over?' ov':'')+now}"><td>${mdw(r.date)}</td><td>${r.no}</td><td><span class="mute">${esc(it.dae)}</span><br>${esc(lab(it))}</td><td>${pg(it.from,it.to)}${it.plan0?`<br><span class="mute" style="font-size:12px">계획 ${pg(it.plan0.from,it.plan0.to)}</span>`:''}</td><td>${it.hwFrom?pg(it.hwFrom,it.hwTo):'<span class="mute">-</span>'}</td><td><span class="tag ${KCOL[it.kind]||'g'}">${it.kind}</span> <span class="mute">${it.lv}</span></td><td><button class="btn s" onclick="editItem(${ci},${r.idx})">수정</button></td></tr>`}
     if(r.type==='noprog')return`<tr class="np${now}"><td>${mdw(r.date)}</td><td>–</td><td colspan="5">${esc(r.note)} · 수업은 하지만 진도 없음</td></tr>`;
-    if(r.type==='delay')return`<tr class="dl${now}"><td>${mdw(r.date)}</td><td>–</td><td colspan="5">전체 연기 (진도 못 나감)</td></tr>`;
+    if(r.type==='delay')return`<tr class="dl${now}"><td>${mdw(r.date)}</td><td>–</td><td colspan="5">${dlTxt(r)} (진도 못 나감)</td></tr>`;
     return`<tr class="sp"><td>${mdw(r.date)}</td><td>–</td><td colspan="5">여유 주 (일정이 밀렸을 때 쓰는 칸)</td></tr>`;
   }).join('')}</table></div>
   ${autoCard(cls,ci)}
@@ -1023,7 +1086,7 @@ function formRows(cls,ci){
     if(!r){const np=isNoProg(d);out.push({date:d,a:np?esc(np.title||'평가'):'',b:''});continue}
     if(r.type==='lesson')out.push({date:d,a:`<span class="fl">${esc(lab(r.item))}</span><span class="fp">${pg(r.item.from,r.item.to)}</span>`,b:r.item.hwFrom!=null?pg(r.item.hwFrom,r.item.hwTo):''});
     else if(r.type==='noprog')out.push({date:d,a:esc(r.note),b:''});
-    else if(r.type==='delay')out.push({date:d,a:'전체 연기',b:''});
+    else if(r.type==='delay')out.push({date:d,a:r.part?'연기':'전체 연기',b:''});
     else out.push({date:d,a:'',b:''});
   }
   return out;

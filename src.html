@@ -80,6 +80,9 @@ small.u{font:14px 'JGulim',sans-serif;margin-left:2px;color:var(--mute)}
 .phone{width:380px;flex:none;background:#b2c7da;border-radius:26px;padding:14px;border:8px solid #111}
 .phone .hd{font-size:13px;color:#334155;text-align:center;margin-bottom:10px}
 .bubble{background:#fff;border-radius:4px 16px 16px 16px;padding:12px 14px;font-size:14px;white-space:pre-wrap;line-height:1.55;max-height:520px;overflow:auto}
+.ln{border-bottom:1.5px dashed #f59e0b;background:#fffbeb;cursor:pointer;-webkit-tap-highlight-color:rgba(245,158,11,.25)}
+.fixp{position:fixed;z-index:70;width:330px;max-width:calc(100vw - 16px);max-height:min(360px,60vh);overflow:auto;-webkit-overflow-scrolling:touch;background:#0f172a;color:#fff;border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.45;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.fixp .fr{display:flex;gap:8px;align-items:center;padding:7px 0;border-top:1px solid #334155}.fixp .fr>span{flex:1;min-width:0}.fixp .btn{white-space:nowrap}
 .enc{font-family:'OiNaeng','JGulim',sans-serif;font-size:16px;color:#0f766e;margin-top:8px;display:block;line-height:1.5}
 .stu{display:flex;align-items:center;gap:8px;padding:11px 12px;border-radius:12px;cursor:pointer;border:1px solid transparent}
 .stu.on{background:var(--pri2);border-color:var(--pri)}
@@ -937,6 +940,64 @@ const hwPg=it=>it.hwFrom!=null?pg(it.hwFrom,it.hwTo):'';
 const prevItem=(cls,ci,d)=>{const p=planOf(cls.id,ci)&&infoOn(cls,ci,d).prev;return p?p.item:null};
 const sgTxt=(cls,ci,d)=>{const it=prevItem(cls,ci,d);return it?`${noticeLabel(it)} ${pg(it.from,it.to)}`:''};
 function opMiss(cls,d,r){const p=prevLessonDate(cls,d),ns=(p&&DB.oassign[cls.id]&&DB.oassign[cls.id][p])||[];return ns.filter(n=>!(r&&Array.isArray(r.oset)&&r.oset.includes(n)))}
+/* 그날 확인한 과제의 내용: 교재 쪽 / 시그니처노트 단원 / 웁스노트 안 한 번호 / 그릿노트 쪽 */
+function whatOf(cls,sid,x){
+  if(x.f==='bk'){const it=prevItem(cls,x.i,x.d);return it?hwPg(it):''}
+  if(x.f==='sg')return sgTxt(cls,x.i,x.d);
+  if(x.f==='op'){const m=opMiss(cls,x.d,getRec(cls.id,x.d,sid));return m.length?m.join('·')+'번':''}
+  return grTxt(grOf(cls.id,prevLessonDate(cls,x.d)));
+}
+/* ----- 공지 글에서 안 한 과제를 눌러 완료로 바꾸기 -----
+   LK: 글의 줄 → 어떤 기록인지. 복사하는 글에는 아무 표시도 들어가지 않는다 */
+let LK={},FX=[];   /* FX: 이번에 앱을 연 뒤 말풍선에 나온 기록들(되돌리기용, 저장 안 함) */
+function lk(line,f,i,v){LK[line.split('\n')[0]]=[f,i,v].join('|');return line}
+function lnHTML(t){let k=null;return t.split('\n').map(l=>{k=LK[l]||(l.startsWith('  - ')?k:null);return k?`<span class="ln" onclick="openFix('${k}',this)">${esc(l)}</span>`:esc(l)}).join('\n')}
+const FNM={bk:'교재',sg:'시그니처노트',op:'웁스노트',gr:'그릿노트'};
+const fixNm=(cls,x)=>FNM[x.f]+(x.i!=null&&cls.courses.length>1&&cls.courses[x.i]?`(${cls.courses[x.i].short||cls.courses[x.i].name})`:'');
+const fixSt=x=>x.f==='bk'?(x.v==='u'?'채점 안 함':BKL[x.v]):STL[x.v];
+function openFix(k,el){
+  const cls=clsOf(U.cls),sid=U.nsel,[f,i,v]=k.split('|'),[a,b]=rangeOf(U.nperiod);
+  const L=statsFor(cls.id,sid,a,b).list.filter(x=>x.f===f&&x.v===v&&(x.i==null?'':String(x.i))===i).map(x=>({...x,cid:cls.id,sid,what:whatOf(cls,sid,x),id:0}));
+  if(!L.length)return;
+  L.forEach(x=>{x.id=FX.push(x)-1});
+  closeFix();const e=document.createElement('div');e.id='fixp';e.className='fixp';e.items=L;document.body.appendChild(e);
+  const q=el.getBoundingClientRect();paintFix();
+  const h=e.offsetHeight,w=e.offsetWidth;
+  e.style.left=Math.max(8,Math.min(q.left,innerWidth-w-8))+'px';
+  if(q.bottom+6+h<=innerHeight-8)e.style.top=q.bottom+6+'px';
+  else if(q.top-6-h>=8)e.style.bottom=innerHeight-q.top+6+'px';
+  else e.style.top=Math.max(8,innerHeight-h-8)+'px';
+}
+function paintFix(){
+  const e=document.getElementById('fixp');if(!e)return;const cls=clsOf(e.items[0].cid),x0=e.items[0],left=e.items.filter(x=>!x.done).length;
+  e.innerHTML=`<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><b style="flex:1;font-size:14px">${esc(stuName(cls,x0.sid))} · ${esc(fixNm(cls,x0))} ${fixSt(x0)}</b><button class="btn s" onclick="closeFix()" aria-label="닫기">✕</button></div>`+
+    e.items.map(x=>`<div class="fr"><span><b>${mdw(x.d)}</b> ${esc(x.what)}</span>${x.done?`<span style="flex:none;color:#86efac">✓ 완료</span><button class="btn s" onclick="undoFix(${x.id})">↩</button>`:`<button class="btn s p" onclick="doFix([${x.id}])">완료</button>`}</div>`).join('')+
+    (e.items.length>1&&left>1?`<div style="border-top:1px solid #334155;padding-top:8px;text-align:right"><button class="btn s" onclick="doFix([${e.items.filter(x=>!x.done).map(x=>x.id)}])">${left}개 모두 완료</button></div>`:'');
+}
+function closeFix(){const e=document.getElementById('fixp');if(e)e.remove()}
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#fixp'))closeFix()});
+const fixVal=(r,x)=>x.i==null?r[x.f]:(r[x.f]||[])[x.i];
+function fixSet(r,x,v){if(x.i==null)r[x.f]=v;else r[x.f][x.i]=v}
+function doFix(ids){
+  let n=0;
+  ids.forEach(id=>{const x=FX[id],r=getRec(x.cid,x.d,x.sid);if(!r||x.done)return;
+    x.was={v:fixVal(r,x),oset:r.oset?[...r.oset]:r.oset};x.done=++fixSeq;n++;
+    fixSet(r,x,'d');
+    if(x.f==='op'){const cls=clsOf(x.cid),p=prevLessonDate(cls,x.d);r.oset=[...((p&&DB.oassign[x.cid]&&DB.oassign[x.cid][p])||[])]}});
+  if(!n)return;save();render();paintFix();toast(`체크표에 완료로 바꿨어요${n>1?` (${n}개)`:''}`);
+}
+function undoFix(id){
+  const x=FX[id],r=getRec(x.cid,x.d,x.sid);if(!x.done)return;
+  x.done=0;
+  if(!r||fixVal(r,x)!=='d'){render();paintFix();return toast('그 사이 체크표에서 바뀐 칸이라 그대로 두었어요')}
+  fixSet(r,x,x.was.v);if(x.f==='op')r.oset=x.was.oset;
+  save();render();paintFix();toast(`다시 ${fixSt({...x,v:x.was.v})}(으)로 돌려놨어요`);
+}
+let fixSeq=0;
+function fixLog(cls){
+  const L=FX.filter(x=>x.done&&x.cid===cls.id).sort((a,b)=>b.done-a.done);if(!L.length)return'';
+  return`<div class="card" style="margin-top:12px"><b>방금 완료로 바꾼 것</b> <span class="mute">${L.length}개</span><div style="max-height:200px;overflow:auto;margin-top:4px">${L.map(x=>`<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)"><span style="flex:1;min-width:0;font-size:13px"><b>${esc(stuName(cls,x.sid))}</b> ${mdw(x.d)} ${esc(fixNm(cls,x))}</span><button class="btn s" onclick="undoFix(${x.id})">↩ 되돌리기</button></div>`).join('')}</div></div>`;
+}
 function paintMsg(){const e=document.getElementById('dbub');if(!e)return;const cls=clsOf(U.cls),cur=cls.students.find(x=>x.id===U.nsel);if(cur)e.innerHTML=bubble(msgFor(cls,cur,U.nperiod,U.encour))}
 /* 일일 PT톡: 그날 수업 진도·확인 결과·다음 과제 */
 function nextLessonDate(cls,d,co){for(let i=1;i<=21;i++){const x=addD(d,i);if((co?cOn(cls,co,x):cls.days.includes(dow(x)))&&!isOff(x))return x}return null}
@@ -958,10 +1019,10 @@ function dayMsg(cls,s,withEnc){
   const res=[];
   cls.courses.forEach((_,i)=>{const nm=multi?`(${cls.courses[i].short||cls.courses[i].name})`:'';
     const pv=prevItem(cls,i,d),pp=pv&&hwPg(pv)?' '+hwPg(pv):'',su=sgTxt(cls,i,d);
-    if(r.bk[i]&&r.bk[i]!=='d')res.push(`· 교재${nm}${pp} ${r.bk[i]==='u'?'채점 안 함':BKL[r.bk[i]]}`);
-    if(r.sg[i]&&r.sg[i]!=='d')res.push(`· 시그니처노트${nm} ${STL[r.sg[i]]}${su?`\n  - ${su}`:''}`)});
-  if(r.op&&r.op!=='d'){const miss=opMiss(cls,d,r);res.push(`· 웁스노트 ${STL[r.op]}${miss.length?` (${miss.join('·')}번)`:''}`)}
-  if(r.gr&&r.gr!=='d'){const g=grTxt(grOf(cls.id,prevLessonDate(cls,d)));res.push(`· 그릿노트 ${STL[r.gr]}${g?` (${g})`:''}`)}
+    if(r.bk[i]&&r.bk[i]!=='d')res.push(lk(`· 교재${nm}${pp} ${r.bk[i]==='u'?'채점 안 함':BKL[r.bk[i]]}`,'bk',i,r.bk[i]));
+    if(r.sg[i]&&r.sg[i]!=='d')res.push(lk(`· 시그니처노트${nm} ${STL[r.sg[i]]}${su?`\n  - ${su}`:''}`,'sg',i,r.sg[i]))});
+  if(r.op&&r.op!=='d'){const miss=opMiss(cls,d,r);res.push(lk(`· 웁스노트 ${STL[r.op]}${miss.length?` (${miss.join('·')}번)`:''}`,'op',null,r.op))}
+  if(r.gr&&r.gr!=='d'){const g=grTxt(grOf(cls.id,prevLessonDate(cls,d)));res.push(lk(`· 그릿노트 ${STL[r.gr]}${g?` (${g})`:''}`,'gr',null,r.gr))}
   const checked=hasChk(r);
   const nx=nextLessonDate(cls,d);
   let b=`[일일 과제 현황 ${mdw(d)}]\n${s.name} 학생\n`;
@@ -978,6 +1039,7 @@ function dayMsg(cls,s,withEnc){
 function setDnote(v){DB.dnote??={};DB.dnote[U.cls]??={};DB.dnote[U.cls][U.ndate]=v;save();paintMsg()}
 function setNdate(d){U.ndate=d;render()}
 function msgFor(cls,s,p,withEnc){
+  LK={};
   if(p==='day')return dayMsg(cls,s,withEnc);
   const[f,t]=rangeOf(p),st=statsFor(cls.id,s.id,f,t),multi=cls.courses.length>1;
   const title=p==='week'?`[주간 과제 현황 ${md(f)}~${md(t)}]`:`[누적 과제 현황 ~${md(TODAY)}]`;
@@ -990,14 +1052,9 @@ function msgFor(cls,s,p,withEnc){
       const nm=label+(i!=null&&multi?`(${cls.courses[i].short||cls.courses[i].name})`:'');
       let word=lb[v];if(fk==='bk'&&v==='u')word='채점 안 함';
       if(p==='week'){
-        if(fk==='sg')lines.push(`· ${nm} ${word} ${arr.length}회\n`+arr.map(x=>`  - ${md(x.d)} ${sgTxt(cls,i,x.d)}`.trimEnd()).join('\n'));
-        else{
-          const what=x=>{if(fk==='bk'){const it=prevItem(cls,i,x.d);return it?hwPg(it):''}
-            if(fk==='op'){const m=opMiss(cls,x.d,getRec(cls.id,x.d,s.id));return m.length?m.join('·')+'번':''}
-            return grTxt(grOf(cls.id,prevLessonDate(cls,x.d)))};
-          lines.push(`· ${nm} ${word} ${arr.length}회: ${arr.map(x=>{const w=what(x);return md(x.d)+(w?`(${w})`:'')}).join(', ')}`);
-        }
-      }else lines.push(`· ${nm} ${word} ${arr.length}회`);
+        if(fk==='sg')lines.push(lk(`· ${nm} ${word} ${arr.length}회\n`+arr.map(x=>`  - ${md(x.d)} ${whatOf(cls,s.id,x)}`.trimEnd()).join('\n'),fk,i,v));
+        else lines.push(lk(`· ${nm} ${word} ${arr.length}회: ${arr.map(x=>{const w=whatOf(cls,s.id,x);return md(x.d)+(w?`(${w})`:'')}).join(', ')}`,fk,i,v));
+      }else lines.push(lk(`· ${nm} ${word} ${arr.length}회`,fk,i,v));
     }));
   });
   let body=`${title}\n${s.name} 학생\n\n■ 과제 확인\n`;
@@ -1005,7 +1062,7 @@ function msgFor(cls,s,p,withEnc){
   if(withEnc)body+='\n\n'+(lines.length?'꾸준히 해 오고 있어서 든든해요 😊 못한 부분만 다음 시간에 같이 챙겨 봐요. 💪':st.n?'빠짐없이 해냈어요! 👏 이 페이스 그대로 가요.':'오늘도 수고했어요. 😊');
   return body;
 }
-function bubble(msg){if(U.encour){const i=msg.lastIndexOf('\n\n');if(i>0)return esc(msg.slice(0,i))+'<span class="enc">'+esc(msg.slice(i+2))+'</span>'}return esc(msg)}
+function bubble(msg){if(U.encour){const i=msg.lastIndexOf('\n\n');if(i>0)return lnHTML(msg.slice(0,i))+'<span class="enc">'+esc(msg.slice(i+2))+'</span>'}return lnHTML(msg)}
 function vNotice(){
   const cls=curCls();
   setTop(`<h2>톡방 공지</h2>${cls?clsChips('setCls',cls.id):''}<span class="sp"></span><div class="seg">${[['day','일일'],['week','주간'],['all','누적']].map(([k,n])=>`<button class="${U.nperiod===k?'on':''}" onclick="U.nperiod='${k}';render()">${n}</button>`).join('')}</div>`);
@@ -1020,7 +1077,7 @@ function vNotice(){
   setBody(`${dayBar}<div class="ntc">
   <div class="card" style="padding:10px"><div class="mute" style="padding:4px 8px">학생별로 한 통씩 (${cls.students.length}명)</div>${list.map(r=>`<div class="stu ${U.nsel===r.s.id?'on':''}" onclick="U.nsel='${r.s.id}';render()"><b>${esc(r.s.name)}</b><span class="sp"></span>${r.st.total?`<span class="tag ${r.st.total>=4?'m':'w'}">${r.st.total}</span>`:r.st.n?'<span class="tag d">완료</span>':'<span class="tag g">기록 없음</span>'}</div>`).join('')}</div>
   <div style="display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap">
-   <div class="phone"><div class="hd">${esc(cls.name)} 학부모 톡방 (미리보기)</div><div class="bubble" id="dbub">${bubble(msg)}</div></div>
+   <div style="width:380px;max-width:100%"><div class="phone"><div class="hd">${esc(cls.name)} 학부모 톡방 (미리보기)</div><div class="bubble" id="dbub">${bubble(msg)}</div></div><div class="mute" style="margin-top:8px">노란 줄을 누르면 늦게 해 온 과제를 바로 완료로 바꿀 수 있어요. 복사한 글에는 노란 표시가 없어요.</div>${fixLog(cls)}</div>
    <div style="flex:1;min-width:240px"><div class="card"><b>보내기</b><div style="display:grid;gap:10px;margin-top:10px">
      <label style="display:flex;align-items:center;gap:8px;font-size:15px"><input type="checkbox" ${U.encour?'checked':''} onchange="U.encour=this.checked;render()" style="width:20px;height:20px"> 격려 문구 포함</label>${p==='day'?`<label style="display:flex;align-items:center;gap:8px;font-size:15px"><input type="checkbox" ${U.dfull?'checked':''} onchange="U.dfull=this.checked;render()" style="width:20px;height:20px"> 오늘 진도 · 다음 과제도 넣기</label>`:''}
      <button class="btn p" onclick="cpOne()">${esc(cur.name)} 글 복사</button>

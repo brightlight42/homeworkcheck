@@ -44,6 +44,11 @@ body{font:15px/1.45 "JGulim",-apple-system,"Noto Sans KR","Malgun Gothic",sans-s
 .seg button.on{background:#fff;color:var(--ink);font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:8px 16px;font:inherit;font-size:14px;cursor:pointer}
+.wdays{display:flex;gap:4px;flex-wrap:wrap;margin:10px 0 8px}
+.wdays button{position:relative;flex:1 1 50px;max-width:110px;min-height:44px;border:1px solid var(--line);background:#fff;border-radius:10px;padding:11px 2px 7px;font:inherit;font-size:13px;line-height:1.35;color:inherit;cursor:pointer;text-align:center}
+.wdays b{display:block;font-size:14px;white-space:nowrap}.wdays span{white-space:nowrap}
+.wdays .now{border:2px solid var(--pri)}.wdays i{position:absolute;top:-9px;left:50%;transform:translateX(-50%);background:var(--pri);color:#fff;font-style:normal;font-size:11px;line-height:1.3;border-radius:999px;padding:1px 7px;white-space:nowrap}
+.wdays .on{background:var(--pri);border-color:var(--pri);color:#fff}.wdays .on i{background:#0f172a}
 .chip.on{background:var(--pri);border-color:var(--pri);color:#fff;font-weight:700}
 .btn{border:1px solid var(--line);background:#fff;border-radius:12px;padding:10px 16px;font:inherit;font-size:14px;cursor:pointer;color:var(--ink)}
 .btn.p{background:var(--pri);border-color:var(--pri);color:#fff;font-weight:700}
@@ -226,7 +231,7 @@ const stuName=(cls,sid)=>(cls.students.find(s=>s.id===sid)||{}).name||'(삭제�
 
 /* ================= 상태(UI) ================= */
 const U={tab:'dash',period:'week',cls:null,date:TODAY,view:'tbl',ci:0,calMonth:TODAY.slice(0,7),pop:null,
-  oclass:null,ocourse:0,wsel:null,wpick:{},odate:null,wopen:false,nsel:null,nperiod:'day',encour:true,dfull:false,sc:null,step:1,scourse:0,paste:'',conf:{},replan:'',bkText:'',modal:null};
+  oclass:null,ocourse:0,wsel:null,wpick:{},odate:null,obase:null,wopen:false,nsel:null,nperiod:'day',encour:true,dfull:false,sc:null,step:1,scourse:0,paste:'',conf:{},replan:'',bkText:'',modal:null};
 const NAV=[['dash','📊','대시보드'],['check','✅','체크표'],['wrong','🧮','오답 종합'],['notice','💬','톡방 공지'],['plan','🗓','계획표'],['setup','⚙️','초기 세팅'],['backup','💾','백업·복원']];
 function curCls(){if(!clsOf(U.cls))U.cls=DB.classes[0]?DB.classes[0].id:null;return clsOf(U.cls)}
 
@@ -959,7 +964,25 @@ const wSort=a=>a.sort((x,y)=>y.xs.length-x.xs.length||x.n-y.n);
 /* 황금색: 정해진 인원 없이, 이 목록에서 빈도가 가장 높은 두 단계(2번 이상 나온 것만) */
 function wGold(list){const c=[...new Set(list.map(x=>x.xs.length))].filter(x=>x>1).sort((a,b)=>b-a);return x=>c.length&&x.xs.length>=c[Math.min(1,c.length-1)]}
 function wWho(cls,xs){const c={};xs.forEach(x=>{const n=x.sid?stuName(cls,x.sid):'이름 없음';c[n]=(c[n]||0)+1});return Object.entries(c).map(([n,k])=>esc(n)+(k>1?`×${k}`:'')).join(' · ')}
-function wDate(cls){if(!U.odate)U.odate=cls.days.includes(dow(TODAY))&&!isOff(TODAY)?TODAY:prevLessonDate(cls,TODAY)||TODAY;return U.odate}
+const wDate0=cls=>cls.days.includes(dow(TODAY))&&!isOff(TODAY)?TODAY:prevLessonDate(cls,TODAY)||TODAY;
+function wDate(cls){if(!U.odate)U.odate=wDate0(cls);return U.odate}
+/* 날짜 줄: 이 과정의 수업일을 기준일(보통 오늘) 앞뒤로 5회차씩. 회차 번호는 계획표와 같다 */
+function wDays(cls,co,d){
+  const ci=cls.courses.indexOf(co),dl=[...(DB.delays[cls.id]||[]),...(co.dl||[])],L=new Map();
+  if(planOf(cls.id,ci))schedule(cls,ci).forEach(r=>L.set(r.date,r.type==='lesson'?r.no+'회차':r.type==='delay'?'연기':r.type==='noprog'?'진도 없음':'여유'));
+  else{let n=0;for(let x=pStart(cls,co),e=addD(co.deadline,150);x<=e;x=addD(x,1))if(cOn(cls,co,x)&&!isOff(x))L.set(x,isNoProg(x)?'진도 없음':dl.includes(x)?'연기':++n+'회차')}
+  const all=[...L.keys()].sort(),real=x=>/회차$/.test(L.get(x));
+  /* 연기·진도 없는 날은 회차로 세지 않고 사이에 같이 보여 준다 */
+  const cut=(a,k)=>{const o=[];let n=0;for(const x of a){if(n>=k)break;o.push(x);if(real(x)||L.get(x)==='여유')n++}return o};
+  const win=b=>[...cut(all.filter(x=>x<b).reverse(),5).reverse(),...(L.has(b)?[b]:[]),...cut(all.filter(x=>x>b),5)];
+  let b=U.obase||TODAY,w=win(b);
+  if(!U.obase&&!w.includes(d)&&w.length&&(d<w[0]||d>w[w.length-1])){b=d;w=win(b)}
+  const T=cls.days.includes(dow(TODAY))&&!isOff(TODAY)&&b===TODAY?[TODAY]:[];
+  const inR=w.length?d>=w[0]&&d<=w[w.length-1]||b===TODAY:true;
+  const days=[...new Set([...w,...T,...(inR?[d]:[])])].sort().map(x=>({d:x,t:L.get(x)||'–'}));
+  const past=all.filter(x=>x<b),next=all.filter(x=>x>b);
+  return{days,b,prev:past.length>5?past[Math.max(0,past.length-5)]:null,next:next.length>5?next[4]:null};
+}
 function wSet(o){Object.assign(U,{wsel:null,wpick:{}},o);render()}
 /* 지금 고른 웁스 [{c,n}] · 처음에는 이미 지정된 것 */
 function wSel(cls){
@@ -968,14 +991,15 @@ function wSel(cls){
 }
 function vWrong(){
   if(!clsOf(U.oclass))U.oclass=DB.classes[0]?DB.classes[0].id:null;
-  setTop(`<h2>오답 종합</h2>${DB.classes.length?`<div class="chips">${DB.classes.map(c=>`<button class="chip ${U.oclass===c.id?'on':''}" onclick="wSet({oclass:'${c.id}',ocourse:0,odate:null})">${esc(c.name)}</button>`).join('')}</div>`:''}`);
+  setTop(`<h2>오답 종합</h2>${DB.classes.length?`<div class="chips">${DB.classes.map(c=>`<button class="chip ${U.oclass===c.id?'on':''}" onclick="wSet({oclass:'${c.id}',ocourse:0,odate:null,obase:null})">${esc(c.name)}</button>`).join('')}</div>`:''}`);
   if(!DB.classes.length)return setBody(noClass());
   const cls=clsOf(U.oclass);if(!cls.courses[U.ocourse])U.ocourse=0;
-  const co=cls.courses[U.ocourse],d=wDate(cls),H=DB.ohist[cls.id]||{},wk=weekDays(cls,d);
+  const co=cls.courses[U.ocourse],d=wDate(cls),H=DB.ohist[cls.id]||{},wk=wDays(cls,co,d);
   const row=(sid,name)=>{const v=H[`w|${d}|${co.id}|${sid}`]||'';return`<div class="wrow"><b>${esc(name)}</b><div><textarea rows="1" data-sid="${sid}" oninput="wIn(this)" placeholder="${sid?'오답 붙여넣기':'이름 없이 한꺼번에 붙여넣기'}">${esc(v)}</textarea><div class="wnum">${wNums(v,sid)}</div></div></div>`};
   const old=Object.entries(DB.owrong[cls.id]||{}).filter(([,v])=>pickNums(v).length);
   setBody(`${old.length?`<div class="banner">예전에 통합으로 입력한 오답이 있어요 (${old.map(([x])=>md(x)).join(', ')}). 어느 교재인가요? <span style="display:inline-flex;gap:6px;flex-wrap:wrap;margin-left:6px">${cls.courses.map((c,i)=>`<button class="btn s" onclick="wOld(${i})">${esc(c.short||c.name)}로 가져오기</button>`).join('')}<button class="btn s d" onclick="wOld(-1)">버리기</button></span></div>`:''}
-  <div style="display:flex;gap:6px;align-items:center;margin-bottom:10px;flex-wrap:wrap">${wk.map(x=>`<button class="chip ${x===d?'on':''}" onclick="wSet({odate:'${x}'})">${mdw(x)}</button>`).join('')}<input type="date" value="${d}" onchange="this.value&&wSet({odate:this.value})"><button class="btn s" onclick="wSet({odate:addD('${d}',-7)})">‹ 지난 주</button><span class="mute">이 수업에서 받은 오답</span></div>
+  <div class="wdays">${wk.days.map(x=>`<button class="${x.d===d?'on':''} ${x.d===TODAY?'now':''}" onclick="wSet({odate:'${x.d}'})"><b>${x.t}</b><span>${md(x.d)}</span><wbr><span>(${DOW[dow(x.d)]})</span>${x.d===TODAY?'<i>오늘</i>':''}</button>`).join('')}</div>
+  <div style="display:flex;gap:6px;align-items:center;margin-bottom:10px;flex-wrap:wrap"><button class="btn s" ${wk.prev?`onclick="U.obase='${wk.prev}';render()"`:'disabled'}>‹ 이전 5회</button><button class="btn s" ${wk.b===TODAY&&d===wDate0(cls)?'disabled':''} onclick="wSet({odate:null,obase:null})">오늘</button><button class="btn s" ${wk.next?`onclick="U.obase='${wk.next}';render()"`:'disabled'}>다음 5회 ›</button><input type="date" value="${d}" onchange="this.value&&wSet({odate:this.value,obase:null})"><span class="mute">${mdw(d)} 수업에서 받은 오답</span></div>
   <div style="margin-bottom:10px" id="wtab"></div>
   <div class="grid2 wrg"><div class="card"><b>학생별 오답 입력</b> <span class="tag v">${esc(co.short||co.name)}</span><div class="mute" style="margin:4px 0 8px">톡 내용을 그대로 붙여넣으면 문제 번호만 골라요</div>
    ${cls.students.map(s=>row(s.id,s.name)).join('')}${row('','통합')}</div><div id="wright"></div></div>`);

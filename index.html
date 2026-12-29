@@ -1211,7 +1211,7 @@ function msgFor(cls,s,p,withEnc){
       if(p==='week'){
         if(fk==='sg')lines.push(lk(`· ${nm} ${word} ${arr.length}회\n`+arr.map(x=>`  - ${md(x.d)} ${whatOf(cls,s.id,x)}`.trimEnd()).join('\n'),fk,i,v));
         else lines.push(lk(`· ${nm} ${word} ${arr.length}회: ${arr.map(x=>{const w=whatOf(cls,s.id,x);return md(x.d)+(w?`(${w})`:'')}).join(', ')}`,fk,i,v));
-      }else lines.push(lk(`· ${nm} ${word} ${arr.length}회`,fk,i,v));
+      }else lines.push(lk(`· ${nm} ${word} ${arr.length}회: ${arr.map(x=>md(x.d)).join(', ')}`,fk,i,v));   /* 누적은 길어지지 않게 날짜만 */
     }));
   });
   let body=`${title}\n${s.name} 학생\n\n■ 과제 확인\n`;
@@ -1240,7 +1240,7 @@ function vNotice(){
      <button class="btn p" onclick="cpOne()">${esc(cur.name)} 글 복사</button>
      <button class="btn" onclick="cpAll()">${cls.students.length}명 전체 복사</button>
      <div class="mute">앱이 톡으로 직접 보내지는 않아요. 복사해서 붙여넣어요. 전체 복사는 학생 글 사이에 ‘=====’가 들어가요.</div></div></div>
-     <div class="card"><b>이 글의 규칙</b><div class="mute" style="margin-top:6px">· 기록에 있는 사실만 써요<br>· 일일은 그날 안 된 과제만, 주간은 날짜까지, 누적은 횟수만<br>· 시그니처노트는 단원, 그릿노트는 적어 둔 쪽, 웁스노트는 안 한 번호도 같이 (일일·주간)<br>· 결석은 따로 구분하지 않아요 (미완료로 일원화)</div></div></div></div></div>`);
+     <div class="card"><b>이 글의 규칙</b><div class="mute" style="margin-top:6px">· 기록에 있는 사실만 써요<br>· 일일은 그날 안 된 과제만, 주간은 날짜까지, 누적은 횟수와 날짜만<br>· 시그니처노트는 단원, 그릿노트는 적어 둔 쪽, 웁스노트는 안 한 번호도 같이 (일일·주간)<br>· 결석은 따로 구분하지 않아요 (미완료로 일원화)</div></div></div></div></div>`);
 }
 function cpOne(){const cls=clsOf(U.cls),s=cls.students.find(x=>x.id===U.nsel);copy(msgFor(cls,s,U.nperiod,U.encour),`${s.name} 글을 복사했어요`)}
 function cpAll(){const cls=clsOf(U.cls);copy(cls.students.map(s=>msgFor(cls,s,U.nperiod,U.encour)).join('\n\n=====\n\n'),'전체를 복사했어요')}

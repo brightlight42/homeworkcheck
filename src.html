@@ -129,6 +129,7 @@ pre.pr{background:#0f172a;color:#e2e8f0;border-radius:14px;padding:14px;font:12.
 .legend .row:first-child{border-top:0}
 .hl{display:inline-block;padding:1px 8px;border-radius:4px;font-weight:700}
 .modalbg{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:80;display:flex;align-items:center;justify-content:center}
+.ck1{display:flex;gap:10px;align-items:flex-start;padding:7px 0;cursor:pointer;line-height:1.45}.ck1 input{width:20px;height:20px;flex:none;margin:1px 0 0}.ipc{border-top:1px solid var(--line);padding:4px 0 8px}
 .modal{background:#fff;border-radius:18px;padding:20px;width:480px;max-width:92vw;max-height:90vh;overflow:auto}
 .f2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 @media (max-width:1000px){#side{width:150px;padding:18px 8px}.nv{padding:12px 10px}.calbox{grid-template-columns:1fr}.grid2{grid-template-columns:1fr}}
@@ -1507,7 +1508,8 @@ function delCourse(i){if(!confirm('이 과정과 계획을 지울까요?'))retur
   // 계획 키 재정렬
   const np={};Object.keys(DB.plans).forEach(k=>{const[cid,ix]=k.split(':');if(cid!==c.id){np[k]=DB.plans[k];return}const n=+ix;if(n<i)np[k]=DB.plans[k];else if(n>i)np[planKey(cid,n-1)]=DB.plans[k]});
   DB.plans=np;save();render()}
-function delClass(){const c=clsOf(U.sc);if(!confirm(`‘${c.name}’ 반과 모든 기록을 지울까요?`))return;DB.classes=DB.classes.filter(x=>x.id!==c.id);Object.keys(DB.plans).forEach(k=>{if(k.startsWith(c.id+':'))delete DB.plans[k]});delete DB.recs[c.id];delete DB.oassign[c.id];delete DB.owrong[c.id];delete DB.ohist[c.id];if(DB.gassign)delete DB.gassign[c.id];delete DB.delays[c.id];U.sc=null;U.cls=null;save();render()}
+function dropCls(id){DB.classes=DB.classes.filter(x=>x.id!==id);Object.keys(DB.plans).forEach(k=>{if(k.startsWith(id+':'))delete DB.plans[k]});['recs','oassign','owrong','ohist','gassign','dnote','delays'].forEach(k=>{if(DB[k])delete DB[k][id]});if(U.sc===id)U.sc=null;if(U.cls===id)U.cls=null;if(U.oclass===id)U.oclass=null}
+function delClass(){const c=clsOf(U.sc);if(!confirm(`‘${c.name}’ 반과 모든 기록을 지울까요?`))return;dropCls(c.id);U.sc=null;U.cls=null;save();render()}
 function saveStudents(){
   const c=clsOf(U.sc),names=document.getElementById('stl').value.split('\n').map(s=>s.trim()).filter(Boolean);
   const uniq=[...new Set(names)];
@@ -1530,8 +1532,128 @@ function rosterObj(){return{schema:'hwnote-roster/1',exportedAt:new Date().toISO
 function exportAll(){DB.lastBackup=TODAY;save();download(`hwnote-backup-${TODAY}.json`,JSON.stringify(DB));render();toast('전체 백업 파일을 내려받았어요')}
 function exportRoster(){download(`hwnote-roster-${TODAY}.json`,JSON.stringify(rosterObj(),null,1));toast('반·인원 파일을 내려받았어요')}
 function exportCSV(){const rows=['반,학생'];DB.classes.forEach(c=>c.students.forEach(s=>rows.push(`"${c.name.replace(/"/g,'""')}","${s.name.replace(/"/g,'""')}"`)));download(`hwnote-roster-${TODAY}.csv`,'\ufeff'+rows.join('\n'),'text/csv')}
+/* ----- 반별 백업 · 전달 -----
+   담임이 바뀔 때 고른 반만, 고른 내용만 주고받는다. 반·학생·교재는 항상 들어간다.
+   파일: {schema:'hwnote-class/1',at,parts,classes:[{c,plans:[],delays,recs,...}],cal:[{date,kind,title}]} */
+const PARTS=[['plan','진도 계획·확정·연기'],['rec','체크 기록 · 웁스·그릿노트 지정 · 전할 말'],['wrong','오답 종합']];
+const isWk=k=>/^[wx]\|/.test(k);
+const pick_=(o,f)=>Object.fromEntries(Object.entries(o||{}).filter(([k])=>f(k)));
+function packCls(o,c,P){
+  const id=c.id,x={c:JSON.parse(JSON.stringify(c))},on=new Set(c.students.map(s=>s.id)),H=(o.ohist||{})[id];
+  if(P.plan){x.plans=c.courses.map((_,i)=>(o.plans||{})[planKey(id,i)]||null);x.delays=(o.delays||{})[id]||[]}
+  else x.c.courses.forEach(y=>{delete y.dl;delete y.dlog});
+  if(P.rec){
+    x.recs={};Object.entries((o.recs||{})[id]||{}).forEach(([d,m])=>{const a=pick_(m,s=>on.has(s));if(Object.keys(a).length)x.recs[d]=a});
+    ['oassign','gassign','dnote'].forEach(k=>x[k]=(o[k]||{})[id]||{});x.ops=pick_(H,k=>!isWk(k));
+  }
+  if(P.wrong){x.owrong=(o.owrong||{})[id]||{};x.wr=pick_(H,isWk)}
+  return JSON.parse(JSON.stringify(x));
+}
+/* 그날이 휴원(off)·진도 없음(noprog)인지. 공휴일 설정까지 반영한다 */
+function dayKind(o,d){
+  const f=(o.offs||[]).find(x=>x.date===d);if(f)return{date:d,kind:f.kind,title:f.title||''};
+  return o.hol!==false&&KR_HOL[d]&&!(o.holEx||[]).includes(d)?{date:d,kind:'off',title:KR_HOL[d]}:null;
+}
+const clsEnd=c=>c.courses.reduce((m,x)=>x.deadline>m?x.deadline:m,c.start);
+function calOf(o,L){
+  const a=L.reduce((m,c)=>c.start<m?c.start:m,'9999'),b=L.reduce((m,c)=>clsEnd(c)>m?clsEnd(c):m,'0000');
+  return[...new Set([...(o.offs||[]).map(x=>x.date),...Object.keys(KR_HOL)])].filter(d=>d>=a&&d<=b).sort().map(d=>dayKind(o,d)).filter(Boolean);
+}
+function classFile(o,ids,P){const L=o.classes.filter(c=>ids.includes(c.id));return{schema:'hwnote-class/1',at:new Date().toISOString(),parts:P,classes:L.map(c=>packCls(o,c,P)),cal:calOf(o,L)}}
+function px(){const x=U.px??={ids:{},P:{plan:true,rec:true,wrong:true}};Object.keys(x.ids).forEach(i=>{if(!clsOf(i))delete x.ids[i]});return x}
+const pxIds=()=>Object.keys(px().ids).filter(i=>px().ids[i]);
+function exportCls(cp){
+  const ids=pxIds();if(!ids.length)return toast('내보낼 반을 먼저 골라 주세요');
+  const t=JSON.stringify(classFile(DB,ids,px().P)),nm=ids.map(i=>clsOf(i).name).join('_').replace(/[\\/:*?"<>|\s]+/g,'-').slice(0,40);
+  if(cp)return copy(t,`반 ${ids.length}개를 글로 복사했어요`);
+  download(`hwnote-class-${nm}-${TODAY}.json`,t);toast(`반 ${ids.length}개 파일을 내려받았어요`);
+}
+const recN=(o,id)=>Object.keys((o||{})[id]||{}).length;
+/* 다른 사람이 준 파일이므로 모양을 확인하고, 화면에 태그로 읽힐 글자는 바꾼다 */
+function cleanFile(o){
+  const ok=k=>/^[\w|:-]+$/.test(k)&&k!=='__proto__',ID=/^[A-Za-z0-9]{1,40}$/,DT=/^\d{4}-\d\d-\d\d$/;
+  const w=v=>typeof v==='string'?v.replace(/</g,'＜'):Array.isArray(v)?v.map(w):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).filter(([k])=>ok(k)).map(([k,x])=>[k,w(x)])):v;
+  o=w(o);
+  const good=c=>c&&ID.test(c.id)&&typeof c.name==='string'&&DT.test(c.start)&&Array.isArray(c.days)&&c.days.every(d=>Number.isInteger(d)&&d>=0&&d<7)&&Array.isArray(c.students)&&c.students.every(s=>s&&ID.test(s.id)&&typeof s.name==='string')&&Array.isArray(c.courses)&&c.courses.length&&c.courses.every(x=>x&&ID.test(x.id)&&DT.test(x.deadline)&&(!x.pstart||DT.test(x.pstart)));
+  if(!Array.isArray(o.classes)||!o.classes.length||!o.classes.every(x=>good(x&&x.c)))return null;
+  const tidy=v=>v&&typeof v==='object'&&!Array.isArray(v)?v:{};
+  o.parts=tidy(o.parts);o.cal=(Array.isArray(o.cal)?o.cal:[]).filter(x=>x&&DT.test(x.date)&&(x.kind==='off'||x.kind==='noprog'));
+  o.classes.forEach(x=>{
+    ['recs','oassign','gassign','dnote','ops','owrong','wr'].forEach(k=>{if(x[k])x[k]=tidy(x[k])});
+    if(x.plans)x.plans=x.c.courses.map((_,i)=>{const p=Array.isArray(x.plans)&&x.plans[i];return p&&Array.isArray(p.items)&&Array.isArray(p.blocks)?p:null});
+    if(x.delays)x.delays=Array.isArray(x.delays)?x.delays.filter(d=>DT.test(d)):[];
+  });
+  return o;
+}
+/* 받은 파일(반 파일 또는 전체 백업)을 열어 무엇을 넣을지 고르게 한다 */
+function openImp(o){
+  if(o.schema!=='hwnote-class/1'){
+    const b=Object.assign(blankDB(),o);if(!b.classes.length)return toast('파일에 반이 없어요');
+    let f=null;try{f=classFile(b,b.classes.map(c=>c.id),{plan:true,rec:true,wrong:true})}catch(e){}
+    if(!f)return toast('파일을 읽지 못했어요');f.at='';f.full=true;o=f;
+  }
+  const f=cleanFile(o);if(!f)return toast('파일을 읽지 못했어요 (반 정보가 맞지 않아요)');
+  const P={};PARTS.forEach(([k])=>P[k]=!!f.parts[k]);
+  U.imp={f,P,cal:true,pick:f.classes.map(x=>f.full?'':clsOf(x.c.id)?'rep':'add')};impDraw();
+}
+const crsKey=c=>c.courses.map(x=>x.id).join();
+/* 바꾸기인데 교재 구성이 다르면 계획·기록의 과정 번호가 어긋나므로 내용을 모두 받을 때만 된다 */
+const impBad=(x,P)=>{const m=clsOf(x.c.id);return m&&crsKey(m)!==crsKey(x.c)&&PARTS.some(([k])=>!P[k])};
+function impCal(){
+  const{f,pick}=U.imp,L=f.classes.filter((_,i)=>pick[i]).map(x=>x.c),add=[],more=[];if(!L.length)return{add,more};
+  const M=new Map(f.cal.map(x=>[x.date,x])),on=d=>L.some(c=>d>=c.start&&d<=clsEnd(c)&&c.days.includes(dow(d)));
+  M.forEach((x,d)=>{const m=dayKind(DB,d);if(on(d)&&(!m||m.kind!==x.kind))add.push(x)});
+  [...new Set([...DB.offs.map(x=>x.date),...Object.keys(KR_HOL)])].sort().forEach(d=>{const m=dayKind(DB,d);if(m&&!M.has(d)&&on(d))more.push(m)});
+  return{add,more};
+}
+function impDraw(){
+  const{f,P,pick,cal}=U.imp,C=impCal(),n=pick.filter(Boolean).length,bad=f.classes.some((x,i)=>pick[i]==='rep'&&impBad(x,P));
+  U.modal=`<h3>반 받기</h3><div class="mute" style="margin-bottom:8px">${f.at?`${mdw(ds(new Date(f.at)))}에 내보낸 파일이에요. `:''}넣을 반과 내용을 골라 주세요. 고르지 않은 반은 건드리지 않아요.</div>
+  ${f.classes.map((x,i)=>{const m=clsOf(x.c.id),same=!m&&DB.classes.some(c=>c.name===x.c.name);
+    return`<div class="ipc"><label class="ck1"><input type="checkbox" ${pick[i]?'checked':''} onchange="impPick(${i},this.checked?'${m?'rep':'add'}':'')"><span><b>${esc(x.c.name)}</b> <span class="mute">학생 ${x.c.students.length}명 · ${x.c.courses.map(y=>esc(y.short||y.name)).join(', ')}${x.recs?` · 체크 ${Object.keys(x.recs).length}일`:''}</span></span></label>
+    ${m&&pick[i]?`<div class="seg" style="margin:6px 0 0 30px"><button class="${pick[i]==='rep'?'on':''}" onclick="impPick(${i},'rep')">내 반을 파일 내용으로 바꾸기</button><button class="${pick[i]==='add'?'on':''}" onclick="impPick(${i},'add')">새 반으로 따로 넣기</button></div>${pick[i]==='rep'?`<div class="mute" style="margin:4px 0 0 30px">지금 내 반: 학생 ${m.students.length}명 · 체크 ${recN(DB.recs,m.id)}일${impBad(x,P)?'<br><b style="color:var(--m)">교재 구성이 달라요. 아래 내용을 모두 고르거나 새 반으로 넣어 주세요.</b>':''}</div>`:''}`:same&&pick[i]?'<div class="mute" style="margin:4px 0 0 30px">이름이 같은 반이 있어서 ‘(받음)’을 붙여 따로 넣어요.</div>':''}</div>`}).join('')}
+  <div style="margin:12px 0 4px"><b>받을 내용</b></div><div class="mute">반 이름 · 요일 · 학생 · 교재는 항상 들어가요</div>
+  ${PARTS.map(([k,l])=>`<label class="ck1"><input type="checkbox" ${P[k]?'checked':''} ${f.parts[k]?'':'disabled'} onchange="U.imp.P.${k}=this.checked;impDraw()"><span>${l}${f.parts[k]?'':' <span class="mute">(파일에 없음)</span>'}</span></label>`).join('')}
+  ${C.add.length?`<label class="ck1" style="margin-top:8px"><input type="checkbox" ${cal?'checked':''} onchange="U.imp.cal=this.checked;impDraw()"><span>휴원·진도 없는 날 ${C.add.length}일도 넣기 <span class="mute">${C.add.slice(0,6).map(x=>md(x.date)+' '+esc(x.title)).join(', ')}${C.add.length>6?' …':''}${DB.classes.length?'<br>내 다른 반도 그날 쉬는 것으로 바뀌어요. 빼면 받은 반의 회차 날짜가 달라질 수 있어요.':''}</span></span></label>`:''}
+  ${C.more.length?`<div class="banner" style="margin-top:8px">내 달력에만 있는 쉬는 날이 ${C.more.length}일 있어요 (${C.more.slice(0,6).map(x=>md(x.date)).join(', ')}${C.more.length>6?' …':''}). 받은 반의 회차 날짜가 보낸 분과 다를 수 있어요.</div>`:''}
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" onclick="U.imp=null;U.modal=null;render()">취소</button><button class="btn p" ${n&&!bad?'':'disabled'} onclick="impRun()">${n?`반 ${n}개 넣기`:'반을 골라 주세요'}</button></div>`;
+  const mb=document.querySelector('.modal'),t=mb?mb.scrollTop:0;render();const nb=document.querySelector('.modal');if(nb)nb.scrollTop=t;
+}
+function impPick(i,v){U.imp.pick[i]=v;impDraw()}
+/* 꾸러미 하나를 DB의 id 반에 넣는다. 꾸러미에 있고 P에서 고른 내용만 바꾼다 */
+function putCls(x,id,P){
+  x=JSON.parse(JSON.stringify(x));const c=x.c,old=clsOf(id);c.id=id;
+  if(old&&!P.plan)c.courses.forEach(y=>{delete y.dl;delete y.dlog;const q=old.courses.find(z=>z.id===y.id);if(q){if(q.dl)y.dl=q.dl;if(q.dlog)y.dlog=q.dlog}});
+  if(!old&&!P.plan)c.courses.forEach(y=>{delete y.dl;delete y.dlog});
+  if(old)DB.classes[DB.classes.indexOf(old)]=c;else DB.classes.push(c);
+  const put=(k,v)=>{(DB[k]??={})[id]=v},H=(DB.ohist[id]??={}),swap=(f,v)=>{Object.keys(H).forEach(k=>{if(f(k))delete H[k]});Object.assign(H,v)};
+  if(P.plan&&x.plans){Object.keys(DB.plans).forEach(k=>{if(k.startsWith(id+':'))delete DB.plans[k]});x.plans.forEach((p,i)=>{if(p)DB.plans[planKey(id,i)]=p});put('delays',x.delays||[])}
+  if(P.rec&&x.recs){put('recs',x.recs);['oassign','gassign','dnote'].forEach(k=>put(k,x[k]||{}));swap(k=>!isWk(k),x.ops||{})}
+  if(P.wrong&&x.wr){put('owrong',x.owrong||{});swap(isWk,x.wr)}
+}
+function impRun(){
+  const{f,P,pick,cal}=U.imp,all={plan:true,rec:true,wrong:true},C=impCal(),un={at:Date.now(),add:[],rep:[],offs:null,names:[]};
+  const rep=f.classes.filter((_,i)=>pick[i]==='rep');
+  if(rep.length&&!confirm(`${rep.map(x=>`‘${clsOf(x.c.id).name}’`).join(', ')} 반의 지금 내용을 파일 내용으로 바꿀까요?${SY.user?' 연동된 다른 기기에도 반영돼요.':''}`))return;
+  f.classes.forEach((x,i)=>{
+    if(!pick[i])return;
+    if(pick[i]==='rep'){un.rep.push(packCls(DB,clsOf(x.c.id),all));putCls(x,x.c.id,P);un.names.push(x.c.name);return}
+    const id=clsOf(x.c.id)?uid():x.c.id;let nm=x.c.name;if(DB.classes.some(c=>c.name===nm))nm+=' (받음)';
+    putCls({...x,c:{...x.c,name:nm}},id,P);un.add.push(id);un.names.push(nm);
+  });
+  if(cal&&C.add.length){const D=new Set(C.add.map(x=>x.date));un.offs={was:DB.offs.filter(o=>D.has(o.date)),days:[...D]};DB.offs=[...DB.offs.filter(o=>!D.has(o.date)),...C.add.map(x=>({date:x.date,kind:x.kind,title:x.title||'(이름 없음)'}))]}
+  fixHw(DB);U.impUndo=un;U.imp=null;U.modal=null;save();render();toast(`${un.names.join(', ')} 반을 넣었어요`);
+}
+function impUndo(){
+  const u=U.impUndo;if(!confirm('받기 전으로 되돌릴까요? 받은 뒤에 그 반에서 고친 것도 없어져요.'))return;
+  const all={plan:true,rec:true,wrong:true};
+  u.add.forEach(dropCls);u.rep.forEach(x=>{if(clsOf(x.c.id))putCls(x,x.c.id,all)});
+  if(u.offs)DB.offs=[...DB.offs.filter(o=>!u.offs.days.includes(o.date)),...u.offs.was];
+  U.impUndo=null;save();render();toast('받기 전으로 되돌렸어요');
+}
 function importText(text,mode){
   let o;try{o=JSON.parse(text)}catch(e){toast('파일을 읽지 못했어요 (JSON이 아니에요)');return}
+  if(o&&(o.schema==='hwnote-class/1'||mode==='part'&&o.v&&Array.isArray(o.classes)))return openImp(o);
   if(o&&o.schema==='hwnote-roster/1'){
     let nc=0,ns=0;
     o.classes.forEach(rc=>{
@@ -1547,7 +1669,7 @@ function importText(text,mode){
   }
   toast('이 앱의 백업 파일이 아니에요');
 }
-function importFile(f){if(!f)return;f.text().then(importText)}
+function importFile(f,mode){if(!f)return;f.text().then(t=>importText(t,mode))}
 function vBackup(){
   setTop(`<h2>백업 · 복원</h2><span class="mute">${SY.user?'연동 중이어도 가끔 백업 파일을 받아 두세요':'로그인하지 않으면 데이터는 이 기기 브라우저에만 있어요'}</span>`);
   const n=DB.classes.length,s=DB.classes.reduce((a,c)=>a+c.students.length,0);
@@ -1557,9 +1679,16 @@ function vBackup(){
     <div class="mute" style="margin-top:10px">불러오면 이 기기의 데이터가 파일 내용으로 바뀌어요. 불러오기 전에 현재 데이터를 먼저 백업하세요.</div></div>
   <div class="card"><h3>반 · 인원 (올인원 학원앱용)</h3><div class="mute" style="margin-bottom:10px">반 이름, 요일, 과정(교재), 학생 이름만 내보내요. 체크 기록은 들어가지 않아요. 가져올 때는 같은 이름의 반에 없는 학생만 더해요.</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" onclick="exportRoster()">반·인원 내려받기 (JSON)</button><button class="btn" onclick="exportCSV()">CSV로 내려받기</button><label class="btn" style="cursor:pointer">반·인원 가져오기<input type="file" accept=".json,application/json" style="display:none" onchange="importFile(this.files[0]);this.value=''"></label></div></div></div>
+  <div class="card" id="pcard"><h3>반별 백업 · 전달</h3><div class="mute" style="margin-bottom:8px">담임이 바뀔 때 그 반만 골라 넘기거나 받아요. 다른 반은 그대로예요.</div>
+    <div class="grid2" style="margin:0"><div><b>넘기기</b>${DB.classes.length?`<div style="margin:6px 0">${DB.classes.map(c=>`<label class="ck1"><input type="checkbox" ${px().ids[c.id]?'checked':''} onchange="px().ids['${c.id}']=this.checked;render()"><span>${esc(c.name)} <span class="mute">학생 ${c.students.length}명 · 체크 ${recN(DB.recs,c.id)}일</span></span></label>`).join('')}</div>
+      <div class="mute">넣을 내용 (반·학생·교재는 항상 들어가요)</div>${PARTS.map(([k,l])=>`<label class="ck1"><input type="checkbox" ${px().P[k]?'checked':''} onchange="px().P.${k}=this.checked"><span>${l}</span></label>`).join('')}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn p" ${pxIds().length?'':'disabled'} onclick="exportCls()">고른 반 내려받기${pxIds().length?` (${pxIds().length})`:''}</button><button class="btn" ${pxIds().length?'':'disabled'} onclick="exportCls(1)">글로 복사</button></div>
+      <div class="mute" style="margin-top:8px">파일에 학생 이름과 기록이 들어 있어요. 받을 분에게만 보내 주세요. 넘긴 뒤에도 내 앱의 반은 그대로 남아요.</div>`:'<div class="mute" style="margin-top:6px">아직 반이 없어요</div>'}</div>
+    <div><b>받기</b><div class="mute" style="margin:6px 0 8px">반 파일이나 전체 백업 파일을 열면, 넣을 반과 내용을 고르는 창이 떠요.</div><label class="btn" style="cursor:pointer;display:inline-block">반 파일 받기<input type="file" id="pfile" accept=".json,application/json" style="display:none" onchange="importFile(this.files[0],'part');this.value=''"></label>
+      ${U.impUndo?`<div class="banner" style="margin-top:10px">방금 받은 반: <b>${esc(U.impUndo.names.join(', '))}</b> <button class="btn s" onclick="impUndo()">↩ 받기 전으로 되돌리기</button><br><span class="mute">새로고침하면 되돌리기는 없어져요</span></div>`:''}</div></div></div>
   <div class="card"><h3>파일이 어려울 때 (복사·붙여넣기)</h3><div class="mute" style="margin-bottom:8px">iPad에서 파일 저장이 불편하면 글로 복사해서 메모 앱 등에 보관할 수 있어요.</div>
     <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap"><button class="btn" onclick="copy(JSON.stringify(DB),'전체 백업을 복사했어요');DB.lastBackup=TODAY;save()">전체 백업 글로 복사</button><button class="btn" onclick="copy(JSON.stringify(rosterObj()),'반·인원을 복사했어요')">반·인원 글로 복사</button></div>
-    <textarea style="height:90px" placeholder="복사해 둔 백업 글을 여기에 붙여넣고 [붙여넣은 글로 복원]을 누르세요" oninput="U.bkText=this.value">${esc(U.bkText)}</textarea><button class="btn" style="margin-top:8px" onclick="importText(U.bkText);U.bkText=''">붙여넣은 글로 복원</button></div>
+    <textarea style="height:90px" placeholder="복사해 둔 백업 글(전체 또는 반별)을 여기에 붙여넣고 [붙여넣은 글로 복원]을 누르세요" oninput="U.bkText=this.value">${esc(U.bkText)}</textarea><button class="btn" style="margin-top:8px" onclick="importText(U.bkText);U.bkText=''">붙여넣은 글로 복원</button></div>
   <div class="card"><h3>예시 · 초기화</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="seedSample()">예시 데이터 넣기</button><button class="btn d" onclick="resetAll()">전부 지우기</button></div></div>`);
 }
 function resetAll(){if(confirm(`${SY.user?'연동된 모든 기기의':'이 기기의'} 모든 데이터를 지울까요? 백업이 없으면 되돌릴 수 없어요.`)&&confirm('정말 지울까요?')){DB=blankDB();save();U.cls=null;U.sc=null;render()}}

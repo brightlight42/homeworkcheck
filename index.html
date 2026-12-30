@@ -139,6 +139,8 @@ pre.pr{background:#0f172a;color:#e2e8f0;border-radius:14px;padding:14px;font:12.
 
 @media (max-width:700px){#side{width:52px;padding:12px 4px}#side h1,#side .foot{display:none}.nv{font-size:0;gap:0;justify-content:center;padding:12px 0}.nv i{font-size:18px;width:auto}.top{padding:10px 10px 8px}.body{padding:0 10px 20px}}
 
+table.ck .cs{border-left:2px solid #cbd5e1}.ops{display:flex;gap:4px;justify-content:center}.ops .cell{width:58px;font-size:13px}.ops.stk{flex-wrap:wrap;padding:4px 0}.ops.stk .cell{width:100%;height:max(30px,calc(30px / var(--k,1)))}
+.fillb{display:flex;gap:8px;align-items:center;margin:10px 0;flex-wrap:wrap}
 table.ck th,.cls th{word-break:keep-all}
 /* 오답 종합 */
 .wrow{display:grid;grid-template-columns:62px minmax(0,1fr);gap:8px;padding:8px 0;border-top:1px solid var(--line)}
@@ -625,16 +627,60 @@ function rangeOf(p){
   return['2000-01-01','2099-12-31'];
 }
 const PNAME=()=>{const w=rangeOf('week');return{week:`이번 주 (${md(w[0])}~${md(w[1])})`,month:`이번 달 (${pd(TODAY).getMonth()+1}월)`,all:'누적 전체'}};
+/* ===== 과정별 그릿노트·웁스노트 =====
+   기록 r: bk·sg·g(그릿)·o(웁스 상태)·os(웁스에서 해 온 번호)는 모두 [과정 번호] 순서.
+   예전 기록은 반 전체에 gr·op·oset 하나뿐이라, 읽을 때 과정별로 나눠 본다(고치기 전에는 원본을 바꾸지 않는다) */
+const oSt=(set,total)=>set.length>=total?'d':set.length>0?'w':'m';
+const begun=(cls,ci,d)=>pStart(cls,cls.courses[ci])<=d;
+/* 어느 과정 것인지 안 적힌 예전 기록은 그날 나간 첫 과정의 것으로 본다 */
+function legCi(cls,d){
+  const C=cls.courses,a=C.findIndex((co,i)=>begun(cls,i,d)&&cOn(cls,co,d)),b=a<0?C.findIndex((_,i)=>begun(cls,i,d)):a;
+  return Math.max(0,b);
+}
+/* p일에 지정한 웁스 번호. ohist['o|날짜']={과정id:[번호]}, 없거나 옛 화면에서 바뀌었으면 oassign + 'c|날짜'로 읽는다 */
+function opsOf(cls,ci,p,strict){
+  const all=(p&&(DB.oassign[cls.id]||{})[p])||[];if(!all.length)return[];
+  const H=DB.ohist[cls.id]||{},O=H['o|'+p],id=cls.courses[ci].id,flat=a=>[...new Set(a)].sort((x,y)=>x-y).join();
+  if(O&&flat(Object.values(O).flat())===flat(all))return O[id]||[];
+  const m=H['c|'+p]||{};
+  return all.filter(n=>m[n]?m[n]===id:strict?cls.courses.length===1:ci===legCi(cls,p));
+}
+/* d일에 확인할 것을 언제 냈는지: 그 과정의 바로 앞 수업일부터 d 전날 사이에서 has를 만족하는 가장 최근 날 */
+function givenOn(cls,ci,d,has){
+  const co=cls.courses[ci];
+  if(!cOn(cls,co,d))return prevLessonDate(cls,d);
+  for(let i=1;i<=28;i++){const x=addD(d,-i);if(has(x))return x;if(cOn(cls,co,x)&&!isOff(x))return x}
+  return null;
+}
+function opsAt(cls,ci,d){const p=givenOn(cls,ci,d,x=>opsOf(cls,ci,x).length);return{p,ns:opsOf(cls,ci,p)}}
+const grAt=(cls,ci,d)=>givenOn(cls,ci,d,x=>grOf(cls,ci,x));
+function rv(cls,d,r){
+  r=r||{};const v={bk:r.bk||[],sg:r.sg||[],g:r.g||[],o:r.o||[],os:r.os||[]};if(r.g)return v;
+  const L=legCi(cls,d);
+  if(r.gr)v.g[L]=r.gr;
+  if(r.op){
+    const p=prevLessonDate(cls,d),N=cls.courses.map((_,i)=>opsOf(cls,i,p)),set=r.oset||[];
+    if(!N.some(n=>n.length)){v.o[L]=r.op;v.os[L]=[...set]}
+    else N.forEach((ns,i)=>{if(!ns.length)return;v.os[i]=r.op==='d'?[...ns]:ns.filter(n=>set.includes(n));v.o[i]=r.op==='d'?'d':oSt(v.os[i],ns.length)});
+  }
+  return v;
+}
+/* 고칠 때만 새 모양으로 바꾼다. gr·op·oset은 옛 화면이 열린 기기에서도 보이게 요약값으로 같이 적는다 */
+function edRec(cls,d,sid){const r=ensureRec(cls.id,d,sid);if(!r.g){const v=rv(cls,d,r);r.g=v.g;r.o=v.o;r.os=v.os}return r}
+const worst=a=>a.includes('m')?'m':a.includes('w')?'w':a.includes('d')?'d':null;
+function putRec(cls,d,sid){const r=getRec(cls.id,d,sid);if(!r)return;if(r.g){r.gr=worst(r.g);r.op=worst(r.o);r.oset=r.op?r.os.flat().filter(x=>x!=null):null}dropBlank(cls.id,d,sid)}
+/* 이 날 보여 줄 과정: 시작한 과정, 그리고 시작 전이어도 그날 기록이 있는 과정 */
+function visCi(cls,d){
+  const R=Object.values((DB.recs[cls.id]||{})[d]||{}).map(r=>rv(cls,d,r)),all=cls.courses.map((_,i)=>i);
+  const a=all.filter(i=>begun(cls,i,d)||R.some(v=>v.bk[i]||v.sg[i]||v.g[i]||v.o[i]));
+  return a.length?a:all.sort((x,y)=>pStart(cls,cls.courses[x])<pStart(cls,cls.courses[y])?-1:1).slice(0,1);
+}
 function statsFor(cid,sid,from,to){
   const o={bk:{u:0,f:0,x:0},sg:{w:0,m:0},op:{w:0,m:0},gr:{w:0,m:0},list:[],total:0,n:0};   /* n: 빈칸을 뺀, 실제로 체크한 칸 수 */
-  const days=DB.recs[cid]||{};
+  const days=DB.recs[cid]||{},cls=clsOf(cid);
   Object.keys(days).sort().forEach(d=>{
-    if(d<from||d>to)return;const r=days[d][sid];if(!r)return;
-    o.n+=[...(r.bk||[]),...(r.sg||[]),r.op,r.gr].filter(Boolean).length;
-    (r.bk||[]).forEach((v,i)=>{if(v&&v!=='d'){o.bk[v]++;o.list.push({d,f:'bk',i,v})}});
-    (r.sg||[]).forEach((v,i)=>{if(v&&v!=='d'){o.sg[v]++;o.list.push({d,f:'sg',i,v})}});
-    if(r.op&&r.op!=='d'){o.op[r.op]++;o.list.push({d,f:'op',v:r.op})}
-    if(r.gr&&r.gr!=='d'){o.gr[r.gr]++;o.list.push({d,f:'gr',v:r.gr})}
+    if(d<from||d>to||!days[d][sid])return;const v=rv(cls,d,days[d][sid]);
+    [['bk',v.bk],['gr',v.g],['sg',v.sg],['op',v.o]].forEach(([f,a])=>a.forEach((x,i)=>{if(!x)return;o.n++;if(x!=='d'){o[f][x]++;o.list.push({d,f,i,v:x})}}));
   });
   o.total=o.list.length;return o;
 }
@@ -689,8 +735,8 @@ function vDash(){
   setBody(`${needBk?`<div class="banner">💾 백업한 지 ${DB.lastBackup?'일주일이 넘었어요':'아직 없어요'}. 브라우저 데이터는 지워질 수 있으니 <a href="#" onclick="go('backup');return false"><b>백업</b></a>해 두세요.</div>`:''}
   <div class="kpi"><div class="card"><span class="mute">미완료 학생</span><b>${kS}<small class="u">명</small></b></div><div class="card"><span class="mute">교재 미완료</span><b style="color:var(--w)">${kB}<small class="u">건</small></b></div><div class="card"><span class="mute">시그니처·웁스·그릿노트 미완료</span><b style="color:var(--m)">${kO}<small class="u">건</small></b></div></div>
   <div class="grid2">${per.map(({c,rows,ok,no})=>`<div class="card cls"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b class="ttl" style="font-size:19px">${esc(c.name)}</b><span class="mute">${c.students.length}명 · ${c.days.map(d=>DOW[d]).join('·')}</span><span class="sp"></span><button class="btn s" onclick="U.cls='${c.id}';U.nsel=null;U.nperiod=U.period==='month'?'week':U.period;go('notice')">공지 만들기 →</button></div>
-  <table><tr><th>학생</th><th>교재</th><th>시그니처<wbr>노트</th><th>웁스<wbr>노트</th><th>그릿<wbr>노트</th></tr>
-  ${rows.slice(0,8).map(r=>`<tr><td><b>${esc(r.s.name)}</b></td><td>${pills(r.st.bk,'bk')}</td><td>${pills(r.st.sg,'st')}</td><td>${pills(r.st.op,'st')}</td><td>${pills(r.st.gr,'st')}</td></tr>`).join('')||'<tr><td colspan="5" class="mute">기록된 미완료가 없어요 🎉</td></tr>'}
+  <table><tr><th>학생</th><th>교재</th><th>그릿<wbr>노트</th><th>시그니처<wbr>노트</th><th>웁스<wbr>노트</th></tr>
+  ${rows.slice(0,8).map(r=>`<tr><td><b>${esc(r.s.name)}</b></td><td>${pills(r.st.bk,'bk')}</td><td>${pills(r.st.gr,'st')}</td><td>${pills(r.st.sg,'st')}</td><td>${pills(r.st.op,'st')}</td></tr>`).join('')||'<tr><td colspan="5" class="mute">기록된 미완료가 없어요 🎉</td></tr>'}
   </table><div class="mute" style="margin-top:6px">${rows.length>8?`외 ${rows.length-8}명 · `:''}미완료 없음 ${ok}명${no?` · 기록 없음 ${no}명`:''}</div></div>`).join('')}</div>`);
 }
 function setP(p){U.period=p;render()}
@@ -699,7 +745,8 @@ function setP(p){U.period=p;render()}
 const BK=['d','u','f','x'],ST=['d','w','m'];
 const BKL={d:'완료',u:'미채점',f:'오답수정',x:'미실시'},STL={d:'완료',w:'미흡',m:'미제출'};
 function weekDays(cls,d){const m=wkOf(d),a=[];for(let i=0;i<7;i++){const x=addD(m,i);if(cls.days.includes(dow(x))&&!isOff(x))a.push(x)}return a}
-function grInp(cls,d,lbl){return d?`<label style="display:flex;gap:8px;align-items:center;flex:1;min-width:260px"><span class="mute" style="white-space:nowrap">${lbl} <b>${mdw(d)}</b></span><input value="${esc(grOf(cls.id,d))}" placeholder="예: 45~47 또는 단원평가 오답" style="flex:1;min-width:0" oninput="setGr('${d}',this.value)"></label>`:''}
+function grInp(cls,ci,d,lbl){return d?`<label style="display:flex;gap:8px;align-items:center;flex:1;min-width:240px"><span class="mute" style="white-space:nowrap">${lbl} <b>${mdw(d)}</b></span><input value="${esc(grOf(cls,ci,d))}" placeholder="예: 45~47 또는 단원평가 오답" style="flex:1;min-width:0" oninput="setGr(${ci},'${d}',this.value)"></label>`:''}
+const cNm=(cls,ci)=>cls.courses[ci].short||cls.courses[ci].name;
 function vCheck(){
   const cls=curCls();
   if(!cls){setTop('<h2>체크표</h2>');return setBody(noClass())}
@@ -710,61 +757,68 @@ function vCheck(){
   const nav=dayStrip(cls,cls.courses.map((_,i)=>i),d,'c','setCdate',snapDate(cls,TODAY),(wk.length?'':'<span class="mute">이 주에는 수업이 없어요</span>')+`<span class="sp"></span><button class="btn s p" onclick="document.getElementById('confp')&&document.getElementById('confp').scrollIntoView({behavior:'smooth'})">수업 후 · 진도 확정 ↓</button>`);
   if(!wk.length)return setBody(nav);
   const hasPlan=cls.courses.some((_,i)=>planOf(cls.id,i));
-  const dl=(DB.delays[cls.id]||[]).includes(d),prevD=prevLessonDate(cls,d);
-  const nums=(prevD&&DB.oassign[cls.id]&&DB.oassign[cls.id][prevD])||[];
-  const info=cls.courses.map((co,ci)=>{
+  const dl=(DB.delays[cls.id]||[]).includes(d),vis=visCi(cls,d),hid=cls.courses.map((_,i)=>i).filter(i=>!vis.includes(i));
+  const info=vis.map(ci=>{const co=cls.courses[ci];
     const{now,prev}=infoOn(cls,ci,d);
     const nowT=!planOf(cls.id,ci)?'<span class="mute">계획 없음</span>':!cOn(cls,co,d)?`<span class="mute">이 과정이 없는 날 (${dayTxt(cDays(cls,co))}에 나가요)</span>`:!now?'-':now.type==='lesson'?`<b>${esc(lab(now.item))}</b> ${pg(now.item.from,now.item.to)}${now.item.hwFrom?` · 오늘 낼 과제 <b>${pg(now.item.hwFrom,now.item.hwTo)}</b>`:''}`:now.type==='noprog'?`<b>${esc(now.note)}</b> (진도 없음)`:now.type==='delay'?`<b>${dlTxt(now)}</b> (진도 없음)`:'여유 주';
     const prevT=prev?`<b>${esc(lab(prev.item))}</b> ${pg(prev.item.from,prev.item.to)}${prev.item.hwFrom?` · 채점할 과제 <b>${pg(prev.item.hwFrom,prev.item.hwTo)}</b>`:''}`:'-';
     return`<div class="ccol"><span class="mute">${cls.courses.length>1?`과정${ci+1} · `:''}${esc(co.name)}</span><br><span class="mute">지난 시간</span> ${prevT}<br><span class="mute">이번 시간</span> ${nowT}</div>`;
   }).join('');
-  const nc=cls.courses.length,on=nums.length;
-  /* 칸 너비는 비율로 나눈다. 아래 값은 최소 너비이고, 화면이 그보다 좁으면 fitTbl이 표를 통째로 줄인다 */
-  const cw=68,nw=80,ow=on?on*44+(on+1)*4+66:100,colw=nw+nc*2*cw+ow+cw,pc=x=>(x/colw*100).toFixed(2)+'%';
-  const head1=`<tr><th class="nm" rowspan="2">학생</th>${cls.courses.map((co,i)=>`<th colspan="2">${nc>1?`과정${i+1} · `:''}${esc(co.short||co.name)}${cOn(cls,co,d)?'':' <span class="tag g">오늘 없음</span>'}</th>`).join('')}<th rowspan="2">웁스노트 ${prevD?`<span class="tag v">${mdw(prevD)} 지정</span>`:''}</th><th rowspan="2">그릿노트<br><span class="mute" style="font-size:12px" data-gr="${prevD||''}">${esc(grTxt(grOf(cls.id,prevD)))}</span></th></tr>`;
-  const head2=`<tr>${cls.courses.map(()=>'<th>교재</th><th>시그니처<wbr>노트</th>').join('')}</tr>`;
+  const nc=vis.length,mc=cls.courses.length>1,O={},G={};vis.forEach(i=>{O[i]=opsAt(cls,i,d);G[i]=grAt(cls,i,d)});
+  /* 칸 너비는 비율로 나눈다. 아래 값은 최소 너비이고, 화면이 그보다 좁으면 fitTbl이 표를 통째로 줄인다.
+     과정이 둘 이상이면 웁스 번호 아래에 상태 칸을 두어 폭을 아낀다 */
+  const cw=68,nw=80,stk=nc>1,ow=i=>{const k=O[i].ns.length;return!k?76:stk?Math.max(100,k*44+(k-1)*4+10):k*44+(k+1)*4+66},colw=nw+vis.reduce((a,i)=>a+3*cw+ow(i),0),pc=x=>(x/colw*100).toFixed(2)+'%';
+  const head1=`<tr><th class="nm" rowspan="2">학생</th>${vis.map(i=>`<th colspan="4" class="cs">${mc?`과정${i+1} · `:''}${esc(cNm(cls,i))}${cOn(cls,cls.courses[i],d)?'':' <span class="tag g">오늘 없음</span>'}</th>`).join('')}</tr>`;
+  const head2=`<tr>${vis.map(i=>`<th class="cs">교재</th><th>그릿<wbr>노트<br><span class="mute" style="font-size:12px" data-gr="${G[i]||''}|${i}">${esc(grTxt(grOf(cls,i,G[i])))}</span></th><th>시그니처<wbr>노트</th><th>웁스<wbr>노트${O[i].ns.length?`<br><span class="tag v">${mdw(O[i].p)} 지정</span>`:''}</th>`).join('')}</tr>`;
   const rows=cls.students.map(s=>{
-    const r=getRec(cls.id,d,s.id)||{bk:[],sg:[],op:null,gr:null,oset:null};
-    return`<tr><td class="nm">${esc(s.name)}</td>${cls.courses.map((co,i)=>{const o=cOn(cls,co,d)?'':' style="opacity:.45"';return`<td${o}>${cell(s.id,'bk',i,r.bk[i])}</td><td${o}>${cell(s.id,'sg',i,r.sg[i])}</td>`}).join('')}
-    <td>${nums.length?`<div style="display:flex;gap:4px;justify-content:center">${nums.map(n=>`<button class="nb ${Array.isArray(r.oset)&&r.oset.includes(n)?'on':''}" onclick="togO('${s.id}',${n})">${n}</button>`).join('')}<button class="cell ${r.op||'n'}" style="width:58px;font-size:13px" onclick="cycO('${s.id}')">${r.op?STL[r.op]:'–'}</button></div>`:'<span class="mute">지정 없음</span>'}</td>
-    <td>${cell(s.id,'gr',0,r.gr)}</td></tr>`;
+    const v=rv(cls,d,getRec(cls.id,d,s.id));
+    return`<tr><td class="nm">${esc(s.name)}</td>${vis.map(i=>{const o=cOn(cls,cls.courses[i],d)?'':' style="opacity:.45"',ns=O[i].ns,st=v.o[i];
+      return`<td class="cs"${o}>${cell(s.id,'bk',i,v.bk[i])}</td><td${o}>${cell(s.id,'g',i,v.g[i])}</td><td${o}>${cell(s.id,'sg',i,v.sg[i])}</td><td${o}>${ns.length?`<div class="ops${stk?' stk':''}">${ns.map(n=>`<button class="nb ${(v.os[i]||[]).includes(n)?'on':''}" onclick="togO('${s.id}',${i},${n})">${n}</button>`).join('')}<button class="cell ${st||'n'}" onclick="cycO('${s.id}',${i})">${st?STL[st]:'–'}</button></div>`:st?`<button class="cell ${st}" onclick="cycO('${s.id}',${i})">${STL[st]}</button>`:'<span class="mute">지정 없음</span>'}</td>`}).join('')}</tr>`;
   }).join('');
+  const fl=U.fill&&U.fill.c===cls.id&&U.fill.d===d?U.fill.L.length:0;
   setBody(`${nav}${dl?'<div class="banner">⚠ 이 날은 <b>전체 연기</b> 처리됐어요. 진도 계획이 한 회차씩 뒤로 밀렸어요.</div>':''}
   ${hasPlan?'':`<div class="banner">진도 계획이 아직 없어요. <a href="#" onclick="go('setup');return false"><b>초기 세팅</b></a>에서 AI 결과를 붙여넣어 주세요.</div>`}
-  <div class="card common" style="grid-template-columns:repeat(${nc},1fr)">${info}</div>
-  <div class="tblwrap"><table class="ck" style="min-width:${colw}px"><colgroup><col style="width:${pc(nw)}">${cls.courses.map(()=>`<col style="width:${pc(cw)}"><col style="width:${pc(cw)}">`).join('')}<col style="width:${pc(ow)}"><col style="width:${pc(cw)}"></colgroup><thead>${head1}${head2}</thead><tbody>${rows}</tbody></table></div>
-  <div class="card" style="display:flex;gap:8px 16px;align-items:center;margin:10px 0;flex-wrap:wrap"><b>그릿노트 쪽</b>${grInp(cls,prevD,'지난 시간에 낸 것')}${grInp(cls,d,'이번 시간에 낼 것')}</div>
-  <div style="display:flex;gap:10px;align-items:center;margin:10px 0;flex-wrap:wrap"><span class="mute" style="flex:1;min-width:300px">교재는 눌러서 완료 → 미채점 → 오답수정 → 미실시 → 빈칸, 시그니처노트·그릿노트는 완료 → 미흡 → 미제출 → 빈칸 순서로 바뀌어요. 웁스노트는 해 온 번호를 켜고, 옆 칸을 누르면 미제출이나 빈칸이 돼요. <b>빈칸(–)은 기록과 통계에서 빠져요.</b></span><button class="btn" onclick="fillBlank()">빈 칸 전부 완료로</button><button class="btn w" style="white-space:nowrap" onclick="delay()">${dl?'↩ 전체 연기 되돌리기':'진도 못 나감 → 전체 연기'}</button></div>
+  <div class="card common" style="grid-template-columns:repeat(${nc},1fr)">${info}</div>${hid.length?`<div class="mute" style="margin:-4px 0 8px">${hid.map(i=>`과정${i+1} ${esc(cNm(cls,i))}: ${mdw(pStart(cls,cls.courses[i]))} 시작이라 아직 안 보여요`).join(' · ')}</div>`:''}
+  <div class="tblwrap"><table class="ck" style="min-width:${colw}px"><colgroup><col style="width:${pc(nw)}">${vis.map(i=>`<col style="width:${pc(cw)}">`.repeat(3)+`<col style="width:${pc(ow(i))}">`).join('')}</colgroup><thead>${head1}${head2}</thead><tbody>${rows}</tbody></table></div>
+  <div class="fillb">${fl?`<button class="btn s" onclick="undoFill()">↩ 방금 채운 ${fl}칸 되돌리기</button>`:''}<span class="sp"></span><span class="mute">빈 칸 전부</span><button class="btn" onclick="fillBlank('d')">완료로</button><button class="btn d" onclick="fillBlank('m')">미실시·미제출로</button></div>
+  <div class="card" style="margin:10px 0"><b>그릿노트 쪽</b>${vis.map(i=>`<div style="display:flex;gap:8px 16px;align-items:center;margin-top:8px;flex-wrap:wrap">${mc?`<span class="tag g">${esc(cNm(cls,i))}</span>`:''}${grInp(cls,i,G[i],'지난 시간에 낸 것')}${grInp(cls,i,d,'이번 시간에 낼 것')}</div>`).join('')}</div>
+  <div style="display:flex;gap:10px;align-items:center;margin:10px 0;flex-wrap:wrap"><span class="mute" style="flex:1;min-width:300px">교재는 눌러서 완료 → 미채점 → 오답수정 → 미실시 → 빈칸, 그릿노트·시그니처노트는 완료 → 미흡 → 미제출 → 빈칸 순서로 바뀌어요. 웁스노트는 해 온 번호를 켜고, 상태 칸을 누르면 미제출이나 빈칸이 돼요. <b>빈칸(–)은 기록과 통계에서 빠져요.</b></span><button class="btn w" style="white-space:nowrap" onclick="delay()">${dl?'↩ 전체 연기 되돌리기':'진도 못 나감 → 전체 연기'}</button></div>
   ${confirmPanel(cls,d)}`);
 }
 function cell(sid,f,i,v){const k=v||'n';const lb=f==='bk'?BKL:STL;return`<button class="cell ${k}" onclick="cyc('${sid}','${f}',${i})">${v?lb[v]:'–'}</button>`}
 function cyc(sid,f,i){
-  const r=ensureRec(U.cls,U.date,sid),arr=f==='bk'?BK:ST;
-  const cur=f==='gr'?r.gr:r[f][i],nx=cur==null?'d':arr[arr.indexOf(cur)+1]??null;   /* 마지막 다음은 빈칸 = 기록 안 함 */
-  if(f==='gr')r.gr=nx;else r[f][i]=nx;dropBlank(U.cls,U.date,sid);save();render();
+  const cls=clsOf(U.cls),r=edRec(cls,U.date,sid),arr=f==='bk'?BK:ST,cur=r[f][i];
+  r[f][i]=cur==null?'d':arr[arr.indexOf(cur)+1]??null;   /* 마지막 다음은 빈칸 = 기록 안 함 */
+  putRec(cls,U.date,sid);save();render();
 }
 /* 모두 빈칸이면 그 학생의 그날 기록 자체를 지운다 */
-const hasChk=r=>r.bk.some(Boolean)||r.sg.some(Boolean)||!!r.op||!!r.gr;
+const hasChk=r=>[r.bk,r.sg,r.g,r.o].some(a=>a&&a.some(Boolean))||!r.g&&(!!r.op||!!r.gr);
 function dropBlank(cid,d,sid){const r=getRec(cid,d,sid);if(r&&!hasChk(r))delete DB.recs[cid][d][sid]}
 /* 웁스 상태 칸: 빈칸 → 미제출 → 빈칸, 번호를 켠 상태에서 누르면 빈칸 */
-function cycO(sid){
-  const r=ensureRec(U.cls,U.date,sid);
-  if(r.op){r.op=null;r.oset=null}else{r.op='m';r.oset=[]}
-  dropBlank(U.cls,U.date,sid);save();render();
+function cycO(sid,i){
+  const cls=clsOf(U.cls),r=edRec(cls,U.date,sid);
+  if(r.o[i]){r.o[i]=null;r.os[i]=null}else{r.o[i]='m';r.os[i]=[]}
+  putRec(cls,U.date,sid);save();render();
 }
-function togO(sid,n){
-  const cls=clsOf(U.cls),r=ensureRec(U.cls,U.date,sid),pdte=prevLessonDate(cls,U.date),nums=DB.oassign[cls.id][pdte]||[];
-  if(!Array.isArray(r.oset))r.oset=[];
-  r.oset=r.oset.includes(n)?r.oset.filter(x=>x!==n):[...r.oset,n];
-  r.op=r.oset.length>=nums.length?'d':r.oset.length>0?'w':'m';save();render();
+function togO(sid,i,n){
+  const cls=clsOf(U.cls),r=edRec(cls,U.date,sid),ns=opsAt(cls,i,U.date).ns,a=r.os[i]||[];
+  r.os[i]=a.includes(n)?a.filter(x=>x!==n):[...a,n];
+  r.o[i]=oSt(r.os[i],ns.length);putRec(cls,U.date,sid);save();render();
 }
-function fillBlank(){
-  const cls=clsOf(U.cls),pdte=prevLessonDate(cls,U.date),nums=(DB.oassign[cls.id]&&DB.oassign[cls.id][pdte])||[];
-  cls.students.forEach(s=>{const r=ensureRec(cls.id,U.date,s.id);
-    cls.courses.forEach((co,i)=>{if(!cOn(cls,co,U.date))return;if(r.bk[i]==null)r.bk[i]='d';if(r.sg[i]==null)r.sg[i]='d'});
-    if(r.gr==null)r.gr='d';
-    if(nums.length&&r.op==null){r.oset=[...nums];r.op='d'}});
-  save();render();
+/* 빈 칸만 한꺼번에 채운다. k: 'd' 완료 / 'm' 교재는 미실시, 노트는 미제출. 이미 체크한 칸은 그대로 둔다 */
+function fillBlank(k){
+  const cls=clsOf(U.cls),d=U.date,L=[];
+  const C=visCi(cls,d).filter(i=>cOn(cls,cls.courses[i],d)).map(i=>({i,ns:opsAt(cls,i,d).ns}));
+  cls.students.forEach(s=>{const r=edRec(cls,d,s.id),put=(f,i,v)=>{if(r[f][i]==null){r[f][i]=v;L.push({s:s.id,f,i,v})}};
+    C.forEach(({i,ns})=>{put('bk',i,k==='d'?'d':'x');put('g',i,k);put('sg',i,k);if(ns.length&&r.o[i]==null){r.os[i]=k==='d'?[...ns]:[];put('o',i,k)}});
+    putRec(cls,d,s.id)});
+  if(!L.length)return toast('빈 칸이 없어요');
+  U.fill={c:cls.id,d,L};save();render();toast(`빈 칸 ${L.length}개를 ${k==='d'?'완료로':'미실시·미제출로'} 채웠어요`);
+}
+function undoFill(){
+  const{c,d,L}=U.fill,cls=clsOf(c);let n=0;U.fill=null;
+  L.forEach(x=>{if(!getRec(c,d,x.s))return;const r=edRec(cls,d,x.s);if(r[x.f][x.i]!==x.v)return;r[x.f][x.i]=null;if(x.f==='o')r.os[x.i]=null;n++;putRec(cls,d,x.s)});
+  save();render();toast(`${n}칸을 다시 비웠어요`);
 }
 /* 연기를 켜고 끄면 그날 뒤 회차의 날짜가 움직인다. 이미 확정한 회차가 걸리면 막거나 물어본다 */
 function dlCheck(cls,cis,d,on){
@@ -950,8 +1004,8 @@ function wOcc(cls,co,date){
 }
 /* 웁스로 지정한 번호 (과정별) */
 function wOops(cls,co){
-  const S=new Set(),H=DB.ohist[cls.id]||{};
-  Object.entries(DB.oassign[cls.id]||{}).forEach(([d,ns])=>{const m=H['c|'+d];(ns||[]).forEach(n=>{if(m&&m[n]?m[n]===co.id:cls.courses.length===1)S.add(n)})});
+  const S=new Set();
+  const ci=cls.courses.indexOf(co);Object.keys(DB.oassign[cls.id]||{}).forEach(d=>opsOf(cls,ci,d,true).forEach(n=>S.add(n)));
   return S;
 }
 const wDone=(cls,co,n)=>(DB.ohist[cls.id]||{})[`x|${co.id}|${n}`]||[];
@@ -989,16 +1043,17 @@ function wDays(cls,cis,d,pg){
   const inR=w.length?d>=w[0]&&d<=w[w.length-1]||b===TODAY:true;
   const days=[...new Set([...w,...T,...(inR?[d]:[])])].sort().map(x=>({d:x,p:parts(x)}));
   /* 과정마다 회차가 다르면 과정별로 색 점을 붙여 따로 적는다 */
-  const mix=cis.length>1&&days.some(x=>x.p.length&&(x.p.length<cis.length||x.p.some(y=>y.t!==x.p[0].t)));
+  const used=cis.filter(ci=>days.some(x=>x.p.some(y=>y.ci===ci)));
+  const mix=used.length>1&&days.some(x=>x.p.length&&(x.p.length<used.length||x.p.some(y=>y.t!==x.p[0].t)));
   const past=all.filter(x=>x<b),next=all.filter(x=>x>b);
-  return{days,b,mix,prev:past.length>5?past[past.length-5]:null,next:next.length>5?next[4]:null};
+  return{days,b,mix,used,prev:past.length>5?past[past.length-5]:null,next:next.length>5?next[4]:null};
 }
 const DDOT=['#f59e0b','#3b82f6','#ec4899','#8b5cf6'],dDot=ci=>`<u style="background:${DDOT[ci%4]}"></u>`;
 /* pick: 날짜를 고르는 함수 이름, home: ‘오늘’을 눌렀을 때 갈 날 */
 function dayStrip(cls,cis,d,pg,pick,home,note=''){
   const w=wDays(cls,cis,d,pg),mv=b=>b?`onclick="dMove('${pg}','${cls.id}','${d}','${b}')"`:'disabled';
   return`<div class="wdays">${w.days.map(x=>`<button class="${x.d===d?'on':''} ${x.d===TODAY?'now':''}" onclick="dPick('${pg}','${cls.id}','${d}','${x.d}',${pick})">${!x.p.length?'<b>–</b>':w.mix?x.p.map(y=>`<b>${dDot(y.ci)}${y.t}</b>`).join(''):`<b>${x.p[0].t}</b>`}<span>${md(x.d)}</span><wbr><span>(${DOW[dow(x.d)]})</span>${x.d===TODAY?'<i>오늘</i>':''}</button>`).join('')}</div>
-  <div class="wnav"><button class="btn s" ${mv(w.prev)}>‹ 이전 5회</button><button class="btn s" ${w.b===TODAY&&d===home?'disabled':`onclick="U.wbase={};${pick}('${home}')"`}>오늘</button><button class="btn s" ${mv(w.next)}>다음 5회 ›</button><input type="date" value="${d}" onchange="this.value&&${pick}(this.value)">${w.mix?`<span class="mute dleg">${cis.map(ci=>`<span>${dDot(ci)}${esc(cls.courses[ci].short||cls.courses[ci].name)}</span>`).join('')}</span>`:''}${note}</div>`;
+  <div class="wnav"><button class="btn s" ${mv(w.prev)}>‹ 이전 5회</button><button class="btn s" ${w.b===TODAY&&d===home?'disabled':`onclick="U.wbase={};${pick}('${home}')"`}>오늘</button><button class="btn s" ${mv(w.next)}>다음 5회 ›</button><input type="date" value="${d}" onchange="this.value&&${pick}(this.value)">${w.mix?`<span class="mute dleg">${w.used.map(ci=>`<span>${dDot(ci)}${esc(cls.courses[ci].short||cls.courses[ci].name)}</span>`).join('')}</span>`:''}${note}</div>`;
 }
 function dMove(pg,c,d,b){(U.wbase??={})[pg]={c,d,b};render()}
 function dPick(pg,c,d,x,f){const b=dBase(pg,{id:c},d);if(b)U.wbase[pg]={c,d:x,b};f(x)}
@@ -1007,9 +1062,10 @@ const setOdate=x=>wSet({odate:x});
 function snapDate(cls,d){const wk=weekDays(cls,d);if(wk.includes(d)||!wk.length)return d;const le=wk.filter(x=>x<=TODAY);return le.length?le[le.length-1]:wk[0]}
 function setCdate(x){U.date=x;U.pop=null;render()}
 function wSet(o){Object.assign(U,{wsel:null,wpick:{}},o);render()}
+const wCur=(cls,d)=>cls.courses.flatMap((c,i)=>opsOf(cls,i,d).map(n=>({c:c.id,n})));
 /* 지금 고른 웁스 [{c,n}] · 처음에는 이미 지정된 것 */
 function wSel(cls){
-  if(!U.wsel){const d=wDate(cls),m=(DB.ohist[cls.id]||{})['c|'+d]||{};U.wsel=((DB.oassign[cls.id]||{})[d]||[]).map(n=>({c:m[n]||cls.courses[0].id,n}))}
+  if(!U.wsel)U.wsel=wCur(cls,wDate(cls));
   return U.wsel;
 }
 function vWrong(){
@@ -1040,35 +1096,35 @@ function wRight(){
   document.getElementById('wtab').innerHTML=cls.courses.length>1?`<div class="seg">${cls.courses.map((c,i)=>{const n=wTodo(cls,c).length;return`<button class="${U.ocourse===i?'on':''}" onclick="U.ocourse=${i};U.wpick={};render()">${esc(c.short||c.name)}${n?` <span class="tag m">${n}</span>`:''}</button>`}).join('')}</div>`:'';
   const day=wSort([...wOcc(cls,co,d)].map(([n,xs])=>({n,xs}))),g1=wGold(day);
   const todo=wTodo(cls,co),g2=wGold(todo),P=U.wpick??={};Object.keys(P).forEach(n=>{if(!todo.some(t=>t.n===+n))delete P[n]});
-  const np=Object.keys(P).length,cur=(DB.oassign[cls.id]||{})[d]||[],cm=(DB.ohist[cls.id]||{})['c|'+d]||{};
+  const np=Object.keys(P).length,cur=wCur(cls,d);
   const nm=id=>{const c=cls.courses.find(x=>x.id===id);return cls.courses.length>1&&c?(c.short||c.name)+' ':''};
-  const key=a=>a.map(x=>x.c+x.n).sort().join(),same=key(sel)===key(cur.map(n=>({c:cm[n]||cls.courses[0].id,n})));
+  const key=a=>a.map(x=>x.c+x.n).sort().join(),same=key(sel)===key(cur);
   const done=Object.entries(DB.ohist[cls.id]||{}).filter(([k,v])=>k.startsWith(`x|${co.id}|`)&&v&&v.length).map(([k,v])=>({n:+k.split('|')[2],h:v[v.length-1]})).sort((a,b)=>a.h.d<b.h.d?1:a.h.d>b.h.d?-1:a.n-b.n);
   const hist=Object.entries(DB.oassign[cls.id]||{}).filter(([,v])=>v&&v.length).sort((a,b)=>a[0]<b[0]?1:-1).slice(0,8);
-  document.getElementById('wright').innerHTML=`<div class="card"><b>많이 틀린 순서</b> <span class="mute">${mdw(d)} · 눌러서 웁스로 고르세요 (최대 3)</span>
+  document.getElementById('wright').innerHTML=`<div class="card"><b>많이 틀린 순서</b> <span class="mute">${mdw(d)} · 눌러서 웁스로 고르세요 (${cls.courses.length>1?'교재마다 ':''}최대 3)</span>
    <div class="topn" style="margin-top:10px">${day.map(t=>{const on=sel.some(x=>x.c===co.id&&x.n===t.n),h=wDone(cls,co,t.n);return`<button class="tn ${g1(t)?'gold':''} ${on?'on':''}" onclick="wTog(${t.n})"><b>${t.n}<small class="u">번</small></b><span>${t.xs.length}명 · ${wWho(cls,t.xs)}</span>${O.has(t.n)?'<br><span class="tag v">웁스</span>':h.length&&!todo.some(x=>x.n===t.n)?`<br><span class="tag g">${wdoN(h[h.length-1].k)}</span>`:''}</button>`}).join('')||'<span class="mute">오답을 붙여넣으면 여기에 나와요</span>'}</div>
    <div style="margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="mute">웁스</span> <b>${sel.length?sel.map(x=>esc(nm(x.c))+x.n+'번').join(' · '):'선택 없음'}</b><span class="sp"></span><button class="btn p" ${!sel.length||same?'disabled':''} onclick="wSaveO()">${cur.length?same?'지정됨 ✓':'웁스 바꾸기':'웁스 지정하기'}</button>${cur.length?'<button class="btn" onclick="wClrO()">지정 취소</button>':''}</div></div>
   <div class="card"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>풀어줄 문제</b><span class="tag ${todo.length?'m':'d'}">${todo.length?`남은 ${todo.length}개`:'없음'}</span><span class="mute">웁스 빼고, 처리할 때까지 계속 쌓여요</span></div>
    ${todo.map(t=>`<div class="wdo ${g2(t)?'gold':''}"><div><b>${t.n}번</b> ${t.xs.length}명 <span class="mute">${wWho(cls,t.xs)} · ${[...new Set(t.xs.map(x=>x.d))].sort().map(md).join(', ')}</span></div><div class="wbt">${WDO.map(([k,l])=>`<button class="${P[t.n]===k?'on':''}" onclick="wPick(${t.n},'${k}')">${l}</button>`).join('')}</div></div>`).join('')}
    ${todo.length?`<div class="wend"><span class="mute">${np?`${np}개 골랐어요. 완료를 눌러야 목록에서 없어져요`:'처리한 방법을 고르고 완료를 누르세요'}</span><span class="sp"></span><button class="btn p" ${np?'':'disabled'} onclick="wFin()">완료${np?` (${np})`:''}</button></div>`:''}</div>
   ${done.length?`<details class="card" ${U.wopen?'open':''} ontoggle="U.wopen=this.open"><summary><b>처리한 문제</b> <span class="mute">${done.length}개 · 잘못 눌렀으면 여기서 되돌려요</span></summary>${done.slice(0,60).map(x=>`<div style="display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line)"><b>${x.n}번</b><span class="tag g">${wdoN(x.h.k)}</span><span class="mute">${md(x.h.d)}</span><span class="sp"></span><button class="btn s" onclick="wUndo(${x.n})">되돌리기</button></div>`).join('')}</details>`:''}
-  <details class="card"><summary><b>웁스 지정 이력</b></summary><table class="pt" style="margin-top:6px"><tr><th>날짜</th><th>번호</th></tr>${hist.map(([x,v])=>{const m=(DB.ohist[cls.id]||{})['c|'+x]||{};return`<tr><td>${mdw(x)}</td><td>${v.map(n=>esc(m[n]?nm(m[n]):'')+n+'번').join(' · ')}</td></tr>`}).join('')||'<tr><td colspan="2" class="mute">아직 없어요</td></tr>'}</table></details>`;
+  <details class="card"><summary><b>웁스 지정 이력</b></summary><table class="pt" style="margin-top:6px"><tr><th>날짜</th><th>번호</th></tr>${hist.map(([x])=>`<tr><td>${mdw(x)}</td><td>${wCur(cls,x).map(y=>esc(nm(y.c))+y.n+'번').join(' · ')}</td></tr>`).join('')||'<tr><td colspan="2" class="mute">아직 없어요</td></tr>'}</table></details>`;
 }
 function wTog(n){
   const cls=clsOf(U.oclass),c=cls.courses[U.ocourse].id,sel=wSel(cls),i=sel.findIndex(x=>x.c===c&&x.n===n);
   if(i>=0)U.wsel=sel.filter((_,j)=>j!==i);
-  else if(sel.length>=3)return toast('웁스는 최대 3문제까지예요');
-  else if(sel.some(x=>x.n===n))return toast('다른 교재의 같은 번호가 이미 골라져 있어요');
+  else if(sel.filter(x=>x.c===c).length>=3)return toast(`웁스는 ${cls.courses.length>1?'교재마다 ':''}최대 3문제까지예요`);
   else U.wsel=[...sel,{c,n}];
   wRight();
 }
 function wSaveO(){
   const cls=clsOf(U.oclass),d=wDate(cls),sel=wSel(cls);
-  (DB.oassign[cls.id]??={})[d]=sel.map(x=>x.n).sort((a,b)=>a-b);
+  (DB.oassign[cls.id]??={})[d]=[...new Set(sel.map(x=>x.n))].sort((a,b)=>a-b);
+  const O={};sel.forEach(x=>(O[x.c]??=[]).push(x.n));Object.values(O).forEach(a=>a.sort((x,y)=>x-y));oh(cls.id)['o|'+d]=O;
   oh(cls.id)['c|'+d]=Object.fromEntries(sel.map(x=>[x.n,x.c]));
   U.wsel=null;save();wRight();toast('웁스 지정 완료 · 다음 수업 체크표에 번호 버튼으로 나와요');
 }
-function wClrO(){const cls=clsOf(U.oclass),d=wDate(cls);delete DB.oassign[cls.id][d];delete oh(cls.id)['c|'+d];U.wsel=null;save();wRight()}
+function wClrO(){const cls=clsOf(U.oclass),d=wDate(cls);delete DB.oassign[cls.id][d];delete oh(cls.id)['c|'+d];delete oh(cls.id)['o|'+d];U.wsel=null;save();wRight()}
 function wPick(n,k){const P=U.wpick;if(P[n]===k)delete P[n];else P[n]=k;wRight()}
 function wFin(){
   const cls=clsOf(U.oclass),co=cls.courses[U.ocourse],T=wTodo(cls,co);let c=0;
@@ -1087,22 +1143,23 @@ function wOld(i){
 /* ----- 톡방 공지 ----- */
 
 /* 그날 확인한 과제가 무엇이었는지. 과제는 지난 시간에 낸 것이라 바로 앞 수업을 본다 */
-const grOf=(cid,d)=>(d&&DB.gassign&&DB.gassign[cid]&&DB.gassign[cid][d])||'';
-function setGr(d,v){
-  v=v.trim();const g=(DB.gassign??={})[U.cls]??={};if(v)g[d]=v;else delete g[d];save();
-  document.querySelectorAll('[data-gr="'+d+'"]').forEach(e=>e.textContent=grTxt(v));paintMsg();
+/* 그릿노트 쪽: gassign[반]['날짜|과정id']. 예전 것은 ['날짜'] 하나라 그날 첫 과정의 것으로 본다 */
+function grOf(cls,ci,d){const g=(DB.gassign||{})[cls.id];if(!d||!g)return'';return g[d+'|'+cls.courses[ci].id]??((ci===legCi(cls,d)&&g[d])||'')}
+function setGr(ci,d,v){
+  v=v.trim();const cls=clsOf(U.cls),g=(DB.gassign??={})[U.cls]??={},k=d+'|'+cls.courses[ci].id;if(v||g[d])g[k]=v;else delete g[k];save();
+  document.querySelectorAll(`[data-gr="${d}|${ci}"]`).forEach(e=>e.textContent=grTxt(v));paintMsg();
 }
 const grTxt=v=>/^\d[\d\s~,·-]*$/.test(v)?'p.'+v:v;   /* 숫자만 적으면 쪽으로 본다 */
 const hwPg=it=>it.hwFrom!=null?pg(it.hwFrom,it.hwTo):'';
 const prevItem=(cls,ci,d)=>{const p=planOf(cls.id,ci)&&infoOn(cls,ci,d).prev;return p?p.item:null};
 const sgTxt=(cls,ci,d)=>{const it=prevItem(cls,ci,d);return it?`${noticeLabel(it)} ${pg(it.from,it.to)}`:''};
-function opMiss(cls,d,r){const p=prevLessonDate(cls,d),ns=(p&&DB.oassign[cls.id]&&DB.oassign[cls.id][p])||[];return ns.filter(n=>!(r&&Array.isArray(r.oset)&&r.oset.includes(n)))}
+function opMiss(cls,ci,d,r){const v=rv(cls,d,r);return opsAt(cls,ci,d).ns.filter(n=>!(v.os[ci]||[]).includes(n))}
 /* 그날 확인한 과제의 내용: 교재 쪽 / 시그니처노트 단원 / 웁스노트 안 한 번호 / 그릿노트 쪽 */
 function whatOf(cls,sid,x){
   if(x.f==='bk'){const it=prevItem(cls,x.i,x.d);return it?hwPg(it):''}
   if(x.f==='sg')return sgTxt(cls,x.i,x.d);
-  if(x.f==='op'){const m=opMiss(cls,x.d,getRec(cls.id,x.d,sid));return m.length?m.join('·')+'번':''}
-  return grTxt(grOf(cls.id,prevLessonDate(cls,x.d)));
+  if(x.f==='op'){const m=opMiss(cls,x.i,x.d,getRec(cls.id,x.d,sid));return m.length?m.join('·')+'번':''}
+  return grTxt(grOf(cls,x.i,grAt(cls,x.i,x.d)));
 }
 /* ----- 공지 글에서 안 한 과제를 눌러 완료로 바꾸기 -----
    LK: 글의 줄 → 어떤 기록인지. 복사하는 글에는 아무 표시도 들어가지 않는다 */
@@ -1133,21 +1190,21 @@ function paintFix(){
 }
 function closeFix(){const e=document.getElementById('fixp');if(e)e.remove()}
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#fixp'))closeFix()});
-const fixVal=(r,x)=>x.i==null?r[x.f]:(r[x.f]||[])[x.i];
-function fixSet(r,x,v){if(x.i==null)r[x.f]=v;else r[x.f][x.i]=v}
+const FK={bk:'bk',sg:'sg',gr:'g',op:'o'},fixVal=(r,x)=>r[FK[x.f]][x.i];
+function fixSet(r,x,v){r[FK[x.f]][x.i]=v}
 function doFix(ids){
   let n=0;
-  ids.forEach(id=>{const x=FX[id],r=getRec(x.cid,x.d,x.sid);if(!r||x.done)return;
-    x.was={v:fixVal(r,x),oset:r.oset?[...r.oset]:r.oset};x.done=++fixSeq;n++;
+  ids.forEach(id=>{const x=FX[id],cls=clsOf(x.cid);if(!getRec(x.cid,x.d,x.sid)||x.done)return;const r=edRec(cls,x.d,x.sid);
+    x.was={v:fixVal(r,x),os:r.os[x.i]};x.done=++fixSeq;n++;
     fixSet(r,x,'d');
-    if(x.f==='op'){const cls=clsOf(x.cid),p=prevLessonDate(cls,x.d);r.oset=[...((p&&DB.oassign[x.cid]&&DB.oassign[x.cid][p])||[])]}});
+    if(x.f==='op')r.os[x.i]=[...opsAt(cls,x.i,x.d).ns];putRec(cls,x.d,x.sid)});
   if(!n)return;save();render();paintFix();toast(`체크표에 완료로 바꿨어요${n>1?` (${n}개)`:''}`);
 }
 function undoFix(id){
-  const x=FX[id],r=getRec(x.cid,x.d,x.sid);if(!x.done)return;
+  const x=FX[id],cls=clsOf(x.cid),r=getRec(x.cid,x.d,x.sid)&&edRec(cls,x.d,x.sid);if(!x.done)return;
   x.done=0;
   if(!r||fixVal(r,x)!=='d'){render();paintFix();return toast('그 사이 체크표에서 바뀐 칸이라 그대로 두었어요')}
-  fixSet(r,x,x.was.v);if(x.f==='op')r.oset=x.was.oset;
+  fixSet(r,x,x.was.v);if(x.f==='op')r.os[x.i]=x.was.os;putRec(cls,x.d,x.sid);
   save();render();paintFix();toast(`다시 ${fixSt({...x,v:x.was.v})}(으)로 돌려놨어요`);
 }
 let fixSeq=0;
@@ -1159,7 +1216,7 @@ function paintMsg(){const e=document.getElementById('dbub');if(!e)return;const c
 /* 일일 PT톡: 그날 수업 진도·확인 결과·다음 과제 */
 function nextLessonDate(cls,d,co){for(let i=1;i<=21;i++){const x=addD(d,i);if((co?cOn(cls,co,x):cls.days.includes(dow(x)))&&!isOff(x))return x}return null}
 function dayMsg(cls,s,withEnc){
-  const d=U.ndate||TODAY,multi=cls.courses.length>1,r=getRec(cls.id,d,s.id)||{bk:[],sg:[],op:null,gr:null,oset:null};
+  const d=U.ndate||TODAY,multi=cls.courses.length>1,rr=getRec(cls.id,d,s.id),r=rv(cls,d,rr);
   const note=((DB.dnote||{})[cls.id]||{})[d]||'';
   const les=[],hw=[];
   cls.courses.forEach((co,ci)=>{
@@ -1170,16 +1227,16 @@ function dayMsg(cls,s,withEnc){
     else if(now.type==='noprog')les.push(`· ${now.note} (진도 없음)`);
     else if(now.type==='delay')les.push(`· ${now.part?nm:''}오늘은 진도를 나가지 않았어요`);
   });
-  const ops=(DB.oassign[cls.id]&&DB.oassign[cls.id][d])||[];
-  if(ops.length)hw.push(`· 웁스노트 ${ops.join('·')}번`);
-  if(grOf(cls.id,d))hw.push(`· 그릿노트 ${grTxt(grOf(cls.id,d))}`);
-  const res=[];
-  cls.courses.forEach((_,i)=>{const nm=multi?`(${cls.courses[i].short||cls.courses[i].name})`:'';
-    const pv=prevItem(cls,i,d),pp=pv&&hwPg(pv)?' '+hwPg(pv):'',su=sgTxt(cls,i,d);
-    if(r.bk[i]&&r.bk[i]!=='d')res.push(lk(`· 교재${nm}${pp} ${r.bk[i]==='u'?'채점 안 함':BKL[r.bk[i]]}`,'bk',i,r.bk[i]));
-    if(r.sg[i]&&r.sg[i]!=='d')res.push(lk(`· 시그니처노트${nm} ${STL[r.sg[i]]}${su?`\n  - ${su}`:''}`,'sg',i,r.sg[i]))});
-  if(r.op&&r.op!=='d'){const miss=opMiss(cls,d,r);res.push(lk(`· 웁스노트 ${STL[r.op]}${miss.length?` (${miss.join('·')}번)`:''}`,'op',null,r.op))}
-  if(r.gr&&r.gr!=='d'){const g=grTxt(grOf(cls.id,prevLessonDate(cls,d)));res.push(lk(`· 그릿노트 ${STL[r.gr]}${g?` (${g})`:''}`,'gr',null,r.gr))}
+  const nmOf=i=>multi?`(${cNm(cls,i)})`:'';
+  cls.courses.forEach((_,i)=>{const g=grOf(cls,i,d),ns=opsOf(cls,i,d);
+    if(g)hw.push(`· 그릿노트${nmOf(i)} ${grTxt(g)}`);
+    if(ns.length)hw.push(`· 웁스노트${nmOf(i)} ${ns.join('·')}번`)});
+  const res=[],bad=x=>x&&x!=='d';
+  cls.courses.forEach((_,i)=>{const nm=nmOf(i);
+    if(bad(r.bk[i])){const pv=prevItem(cls,i,d),pp=pv&&hwPg(pv)?' '+hwPg(pv):'';res.push(lk(`· 교재${nm}${pp} ${r.bk[i]==='u'?'채점 안 함':BKL[r.bk[i]]}`,'bk',i,r.bk[i]))}
+    if(bad(r.g[i])){const g=grTxt(grOf(cls,i,grAt(cls,i,d)));res.push(lk(`· 그릿노트${nm} ${STL[r.g[i]]}${g?` (${g})`:''}`,'gr',i,r.g[i]))}
+    if(bad(r.sg[i])){const su=sgTxt(cls,i,d);res.push(lk(`· 시그니처노트${nm} ${STL[r.sg[i]]}${su?`\n  - ${su}`:''}`,'sg',i,r.sg[i]))}
+    if(bad(r.o[i])){const miss=opMiss(cls,i,d,rr);res.push(lk(`· 웁스노트${nm} ${STL[r.o[i]]}${miss.length?` (${miss.join('·')}번)`:''}`,'op',i,r.o[i]))}});
   const checked=hasChk(r);
   const nx=nextLessonDate(cls,d);
   let b=`[일일 과제 현황 ${mdw(d)}]\n${s.name} 학생\n`;
@@ -1202,10 +1259,9 @@ function msgFor(cls,s,p,withEnc){
   const title=p==='week'?`[주간 과제 현황 ${md(f)}~${md(t)}]`:`[누적 과제 현황 ~${md(TODAY)}]`;
   const by={};st.list.forEach(x=>{const k=x.f+(x.i!=null?x.i:'')+x.v;(by[k]=by[k]||[]).push(x)});
   const lines=[];
-  [['bk','교재',['u','f','x'],LBL.bk],['sg','시그니처노트',['w','m'],LBL.st],['op','웁스노트',['w','m'],LBL.st],['gr','그릿노트',['w','m'],LBL.st]].forEach(([fk,label,vs,lb])=>{
-    const idxs=fk==='bk'||fk==='sg'?cls.courses.map((_,i)=>i):[null];
-    idxs.forEach(i=>vs.forEach(v=>{
-      const arr=by[fk+(i!=null?i:'')+v];if(!arr)return;
+  [['bk','교재',['u','f','x'],LBL.bk],['gr','그릿노트',['w','m'],LBL.st],['sg','시그니처노트',['w','m'],LBL.st],['op','웁스노트',['w','m'],LBL.st]].forEach(([fk,label,vs,lb])=>{
+    cls.courses.forEach((_,i)=>vs.forEach(v=>{
+      const arr=by[fk+i+v];if(!arr)return;
       const nm=label+(i!=null&&multi?`(${cls.courses[i].short||cls.courses[i].name})`:'');
       let word=lb[v];if(fk==='bk'&&v==='u')word='채점 안 함';
       if(p==='week'){
@@ -1230,7 +1286,7 @@ function vNotice(){
   if(!U.nsel||!cls.students.find(s=>s.id===U.nsel))U.nsel=cls.students[0].id;
   const list=cls.students.map(s=>({s,st:statsFor(cls.id,s.id,f,t)}));
   const cur=cls.students.find(s=>s.id===U.nsel),msg=msgFor(cls,cur,p,U.encour);
-  const dayBar=p==='day'?`<div class="card" style="margin-bottom:12px">${dayStrip(cls,cls.courses.map((_,i)=>i),U.ndate,'n','setNdate',wDate0(cls))}<textarea style="height:60px;margin-top:8px;width:100%" placeholder="이 날 전체에게 전할 말 (선택) — 예: 다음 시간 단원평가 있어요" oninput="setDnote(this.value)">${esc(((DB.dnote||{})[cls.id]||{})[U.ndate]||'')}</textarea><div style="display:flex;margin-top:8px">${grInp(cls,prevLessonDate(cls,U.ndate),'확인한 그릿노트 쪽 · 낸 날')}</div></div>`:'';
+  const dayBar=p==='day'?`<div class="card" style="margin-bottom:12px">${dayStrip(cls,cls.courses.map((_,i)=>i),U.ndate,'n','setNdate',wDate0(cls))}<textarea style="height:60px;margin-top:8px;width:100%" placeholder="이 날 전체에게 전할 말 (선택) — 예: 다음 시간 단원평가 있어요" oninput="setDnote(this.value)">${esc(((DB.dnote||{})[cls.id]||{})[U.ndate]||'')}</textarea>${visCi(cls,U.ndate).map(i=>`<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">${cls.courses.length>1?`<span class="tag g">${esc(cNm(cls,i))}</span>`:''}${grInp(cls,i,grAt(cls,i,U.ndate),'확인한 그릿노트 쪽 · 낸 날')}</div>`).join('')}</div>`:'';
   setBody(`${dayBar}<div class="ntc">
   <div class="card" style="padding:10px"><div class="mute" style="padding:4px 8px">학생별로 한 통씩 (${cls.students.length}명)</div>${list.map(r=>`<div class="stu ${U.nsel===r.s.id?'on':''}" onclick="U.nsel='${r.s.id}';render()"><b>${esc(r.s.name)}</b><span class="sp"></span>${r.st.total?`<span class="tag ${r.st.total>=4?'m':'w'}">${r.st.total}</span>`:r.st.n?'<span class="tag d">완료</span>':'<span class="tag g">기록 없음</span>'}</div>`).join('')}</div>
   <div style="display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap">
@@ -1447,7 +1503,11 @@ function togCDay(ci,x){
 }
 function togDay(i){const c=clsOf(U.sc);c.days=c.days.includes(i)?c.days.filter(x=>x!==i):[...c.days,i].sort();save();render()}
 function addCourse(){const c=clsOf(U.sc);c.courses.push({id:uid(),name:'교재 이름',short:'',role:'유형서',deadline:c.courses[0].deadline});save();render()}
-function delCourse(i){if(!confirm('이 과정과 계획을 지울까요?'))return;const c=clsOf(U.sc),cid=c.courses[i].id,H=DB.ohist[c.id]||{};Object.keys(H).forEach(k=>{const q=k.split('|');if(q[0]==='w'&&q[2]===cid||q[0]==='x'&&q[1]===cid)delete H[k]});c.courses.splice(i,1);
+function delCourse(i){if(!confirm('이 과정과 계획을 지울까요?'))return;const c=clsOf(U.sc),cid=c.courses[i].id,H=DB.ohist[c.id]||{};Object.keys(H).forEach(k=>{const q=k.split('|');if(q[0]==='w'&&q[2]===cid||q[0]==='x'&&q[1]===cid)delete H[k]});
+  const R=DB.recs[c.id]||{};Object.keys(R).forEach(d=>Object.keys(R[d]).forEach(s=>{const r=edRec(c,d,s);['bk','sg','g','o','os'].forEach(f=>r[f].splice(i,1))}));
+  const A=DB.oassign[c.id]||{};Object.keys(A).forEach(d=>{const O={};c.courses.forEach((x,j)=>{const a=j===i?[]:opsOf(c,j,d);if(a.length)O[x.id]=a});const L=[...new Set(Object.values(O).flat())].sort((a,b)=>a-b);if(L.length){A[d]=L;oh(c.id)['o|'+d]=O;oh(c.id)['c|'+d]=Object.fromEntries(Object.entries(O).flatMap(([k,a])=>a.map(n=>[n,k])))}else{delete A[d];delete H['o|'+d];delete H['c|'+d]}});
+  const g=(DB.gassign||{})[c.id]||{},keepG=c.courses.map((_,j)=>j).filter(j=>j!==i).flatMap(j=>[...new Set(Object.keys(g).map(k=>k.split('|')[0]))].map(d=>[d+'|'+c.courses[j].id,grOf(c,j,d)]).filter(x=>x[1]));Object.keys(g).forEach(k=>delete g[k]);keepG.forEach(([k,v])=>g[k]=v);
+  c.courses.splice(i,1);Object.keys(R).forEach(d=>Object.keys(R[d]).forEach(s=>putRec(c,d,s)));
   // 계획 키 재정렬
   const np={};Object.keys(DB.plans).forEach(k=>{const[cid,ix]=k.split(':');if(cid!==c.id){np[k]=DB.plans[k];return}const n=+ix;if(n<i)np[k]=DB.plans[k];else if(n>i)np[planKey(cid,n-1)]=DB.plans[k]});
   DB.plans=np;save();render()}
@@ -1513,7 +1573,7 @@ function resetAll(){if(confirm(`${SY.user?'연동된 모든 기기의':'이 기�
    base = 마지막으로 서버와 맞춘 조각들의 해시. 이것과 비교해 바뀐 칸만 올리고 받는다. */
 const FBCFG={apiKey:'AIzaSyB1yoi2vbETjyRxWjH6QqsdW5TbN0oMxEM',authDomain:'homeworkcheck-62567.firebaseapp.com',projectId:'homeworkcheck-62567',appId:'1:82581929486:web:21c661ce07212d5259065f'}; /* 공개되어도 되는 연결 주소. 기록은 Firestore 규칙이 지킨다 */
 const SK='hwnote-sync-v1',LOCAL_ONLY=['v','lastBackup'],BY_CLASS=['oassign','owrong','ohist','dnote','gassign'];
-const SY={st:'off',user:null,base:{},err:'',m:null,db:null,auth:null,unsub:null,cached:true,busy:0,pick:null,tm:null,late:false};
+const SY={st:'off',user:null,base:{},pend:{},err:'',m:null,db:null,auth:null,unsub:null,cached:true,busy:0,pick:null,tm:null,late:false};
 const hsh=s=>{let a=0xdeadbeef,b=0x41c6ce57;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677)}a=Math.imul(a^a>>>16,2246822507)^Math.imul(b^b>>>13,3266489909);b=Math.imul(b^b>>>16,2246822507)^Math.imul(a^a>>>13,3266489909);return(4294967296*(2097151&b)+(a>>>0)).toString(36)};
 function flatDB(o){
   const F={},put=(d,f,v)=>{const s=JSON.stringify(v);if(s!==undefined)(F[d]??={})[f]=s};
@@ -1546,7 +1606,12 @@ function sortCls(o,ord){const at=new Map(o.classes.map((c,i)=>[c,ord[c.id]??i]))
 const hashAll=F=>{const H={};Object.keys(F).forEach(d=>{H[d]={};Object.keys(F[d]).forEach(f=>H[d][f]=hsh(F[d][f]))});return H};
 function fromFlat(F){const o=blankDB(),ord={};Object.keys(F).forEach(d=>Object.keys(F[d]).forEach(f=>putLeaf(o,ord,d,f,F[d][f])));sortCls(o,ord);return o}
 const snapFlat=docs=>{const F={};docs.forEach(x=>F[x.id]=x.data().f||{});return F};
-const saveBase=()=>{try{localStorage.setItem(SK,JSON.stringify({uid:SY.user.uid,base:SY.base}))}catch(e){}};
+/* 서버가 받았다고 답하기 전의 칸은 예전 값으로 적어 둔다. 고치자마자 새로고침해도 다음에 열 때 다시 올라간다 */
+const saveBase=()=>{
+  const B={...SY.base};Object.keys(SY.pend).forEach(d=>{B[d]={...B[d]};Object.keys(SY.pend[d]).forEach(k=>{const o=SY.pend[d][k].o;if(o===undefined)delete B[d][k];else B[d][k]=o})});
+  try{localStorage.setItem(SK,JSON.stringify({uid:SY.user.uid,base:B}))}catch(e){}
+};
+const pendOff=w=>w.forEach(({d,ks})=>ks.forEach(k=>{const p=SY.pend[d]&&SY.pend[d][k];if(p&&!--p.n){delete SY.pend[d][k];if(!Object.keys(SY.pend[d]).length)delete SY.pend[d]}}));
 const cntOf=o=>`반 ${o.classes.length}개 · 학생 ${o.classes.reduce((a,c)=>a+c.students.length,0)}명 · 체크 기록 ${Object.values(o.recs).reduce((a,c)=>a+Object.keys(c).length,0)}일`;
 
 function syncState(st,err){SY.st=st;SY.err=err||'';syncPaint()}
@@ -1576,7 +1641,7 @@ function syncLogout(){if(confirm('연동을 끌까요? 이 기기의 기록은 �
 const syncCol=()=>SY.m.collection(SY.db,'users',SY.user.uid,'d');
 function syncUser(u){
   if(SY.unsub){SY.unsub();SY.unsub=null}
-  SY.user=u;SY.ready=false;SY.pick=null;
+  SY.user=u;SY.ready=false;SY.pick=null;SY.pend={};
   if(!u){SY.base={};if(fixHw(DB)){saveLocal();render()}return syncState('out')}
   let s=null;try{s=JSON.parse(localStorage.getItem(SK)||'null')}catch(e){}
   /* 이 기기 기록이 통째로 사라졌다면(브라우저가 지움) 삭제로 보지 않고 새로 받는다 */
@@ -1645,12 +1710,13 @@ function syncPush(){
     if(ks.length)W.push({d,f,ks});
   });
   if(!W.length)return;
+  W.forEach(({d,ks})=>{const P=SY.pend[d]??={};ks.forEach(k=>{(P[k]??={o:(SY.base[d]||{})[k],n:0}).n++})});
   SY.base=H;saveBase();
   for(let i=0;i<W.length;i+=200){
     const part=W.slice(i,i+200),bt=SY.m.writeBatch(SY.db);
     part.forEach(w=>bt.set(SY.m.doc(syncCol(),w.d),{f:w.f},{merge:true}));
     SY.busy++;const u=SY.user;
-    bt.commit().then(()=>{SY.busy--;syncPaint()},e=>{SY.busy--;if(SY.user===u){part.forEach(w=>w.ks.forEach(k=>{if(SY.base[w.d])SY.base[w.d][k]='!'}));saveBase()}syncState('err',syncErr(e))});
+    bt.commit().then(()=>{SY.busy--;if(SY.user===u){pendOff(part);saveBase()}syncPaint()},e=>{SY.busy--;if(SY.user===u){pendOff(part);part.forEach(w=>w.ks.forEach(k=>{if(SY.base[w.d])SY.base[w.d][k]='!'}));saveBase()}syncState('err',syncErr(e))});
   }
   syncPaint();
 }
@@ -1709,16 +1775,16 @@ function seedSample(){
         const pick=()=>{const x=r();return x<base[si]*0.5?'m':x<base[si]?'w':'d'};
         const bk=()=>{const x=r();return x<base[si]*0.4?'x':x<base[si]*0.7?'f':x<base[si]?'u':'d'};
         const rec=ensureRec(c.id,d,s.id);
-        c.courses.forEach((_,i)=>{rec.bk[i]=bk();rec.sg[i]=pick()});rec.gr=pick();
+        c.courses.forEach((_,i)=>{rec.bk[i]=bk();rec.sg[i]=pick()});rec.g=c.courses.map(()=>pick());rec.o=[];rec.os=[];
         const pdte=prevLessonDate(c,d),nums=DB.oassign[c.id][pdte];
-        if(nums){const st=pick();rec.oset=st==='d'?[...nums]:st==='w'?nums.slice(0,1):[];rec.op=oSt(rec.oset,nums.length);if(nums.length===1&&st==='w'){rec.oset=[];rec.op='m'}}
+        if(nums){const st=pick();rec.os[0]=st==='d'?[...nums]:st==='w'&&nums.length>1?nums.slice(0,1):[];rec.o[0]=oSt(rec.os[0],nums.length)}
+        putRec(c,d,s.id);
       });
     });
     c.courses.forEach((_,ci)=>schedule(c,ci).forEach(row=>{if(row.type==='lesson'&&row.date<TODAY){row.item.done=true;row.item.actualTo=row.item.to}}));
   });
   U.cls=a.id;U.sc=a.id;save();render();toast('예시 반 2개를 넣었어요');
 }
-const oSt=(set,total)=>set.length>=total?'d':set.length>0?'w':'m';
 
 /* 연동 중인 기기는 서버 기록을 먼저 받은 뒤(syncListen) 맞춘다 */
 if(!localStorage.getItem(SK)&&fixHw(DB))saveLocal();

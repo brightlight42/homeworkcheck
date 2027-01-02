@@ -47,6 +47,7 @@ body{font:15px/1.45 "JGulim",-apple-system,"Noto Sans KR","Malgun Gothic",sans-s
 .wdays b{display:block;font-size:14px;white-space:nowrap}.wdays span{white-space:nowrap}
 .wdays .now{border:2px solid var(--pri)}.wdays i{position:absolute;top:-9px;left:50%;transform:translateX(-50%);background:var(--pri);color:#fff;font-style:normal;font-size:11px;line-height:1.3;border-radius:999px;padding:1px 7px;white-space:nowrap}
 .wdays b:has(u){font-size:12px}.wdays .on u{box-shadow:0 0 0 1.5px #fff}.wdays .on{background:var(--pri);border-color:var(--pri);color:#fff}.wdays .on i{background:#0f172a}
+.chip.hb{border:1px dashed #94a3b8;color:var(--mute);background:transparent}
 .chip.on{background:var(--pri);border-color:var(--pri);color:#fff;font-weight:700}
 .btn{border:1px solid var(--line);background:#fff;border-radius:12px;padding:10px 16px;font:inherit;font-size:14px;cursor:pointer;color:var(--ink)}
 .btn.p{background:var(--pri);border-color:var(--pri);color:#fff;font-weight:700}
@@ -234,7 +235,10 @@ const stuName=(cls,sid)=>(cls.students.find(s=>s.id===sid)||{}).name||'(삭제�
 const U={tab:'dash',period:'week',cls:null,date:TODAY,view:'tbl',ci:0,calMonth:TODAY.slice(0,7),pop:null,
   oclass:null,ocourse:0,wsel:null,wpick:{},odate:null,wbase:{},wopen:false,nsel:null,nperiod:'day',encour:true,dfull:false,sc:null,step:1,scourse:0,paste:'',conf:{},replan:'',bkText:'',modal:null};
 const NAV=[['dash','📊','대시보드'],['check','✅','체크표'],['wrong','🧮','오답 종합'],['notice','💬','톡방 공지'],['plan','🗓','계획표'],['setup','⚙️','초기 세팅'],['backup','💾','백업·복원']];
-function curCls(){if(!clsOf(U.cls))U.cls=DB.classes[0]?DB.classes[0].id:null;return clsOf(U.cls)}
+/* 가린 반(c.hide)은 기록은 그대로 두고 대시보드와 반 고르기에서만 뺀다. 초기 세팅·백업에는 나온다 */
+const shown=()=>DB.classes.filter(c=>!c.hide);
+const firstCls=()=>{const c=shown()[0];return c?c.id:null};
+function curCls(){if(!clsOf(U.cls))U.cls=firstCls();return clsOf(U.cls)}
 
 /* ================= 분량 지도 · 재분배 ================= */
 const KDEF={개념:{w:1.6,hw:.3},예제:{w:1,hw:.5},유형:{w:.8,hw:1},고난도:{w:1.5,hw:.6},종합:{w:.5,hw:1}};
@@ -713,17 +717,30 @@ function render(){
 function go(t){U.tab=t;U.pop=null;render()}
 const setTop=h=>document.getElementById('top').innerHTML=h;
 const setBody=h=>document.getElementById('body').innerHTML=h;
-const noClass=()=>`<div class="card empty">아직 반이 없어요.<br><br><button class="btn p" onclick="go('setup')">초기 세팅으로 가기</button> <button class="btn" onclick="seedSample()">예시 데이터로 체험하기</button></div>`;
-function clsChips(fn,cur){return`<div class="chips">${DB.classes.map(c=>`<button class="chip ${cur===c.id?'on':''}" onclick="${fn}('${c.id}')">${esc(c.name)}</button>`).join('')}</div>`}
+const noClass=()=>DB.classes.length?`<div class="card empty">모든 반을 가려 두었어요.<br><br><button class="btn p" onclick="hideDlg()">반 보이기</button></div>`:`<div class="card empty">아직 반이 없어요.<br><br><button class="btn p" onclick="go('setup')">초기 세팅으로 가기</button> <button class="btn" onclick="seedSample()">예시 데이터로 체험하기</button></div>`;
+const hideBtn=()=>{const n=DB.classes.filter(c=>c.hide).length;return DB.classes.length?`<button class="chip hb" onclick="hideDlg()">${n?`가린 반 ${n}`:'반 가리기'}</button>`:''};
+/* 가린 반이라도 지금 열어 둔 반이면 칩에 같이 보여 준다(초기 세팅에서 넘어온 경우) */
+function clsChips(fn,cur){return`<div class="chips">${DB.classes.filter(c=>!c.hide||c.id===cur).map(c=>`<button class="chip ${cur===c.id?'on':''}" onclick="${fn}('${c.id}')">${esc(c.name)}${c.hide?' (가림)':''}</button>`).join('')}${hideBtn()}</div>`}
+function hideDlg(){
+  U.modal=`<h3>반 보이기 · 가리기</h3><div class="mute" style="margin-bottom:8px">체크를 빼면 대시보드와 반 고르기에서 안 보여요. 기록은 지워지지 않고, 다시 체크하면 그대로 나와요.</div>
+  ${DB.classes.map(c=>`<label class="ck1 ipc"><input type="checkbox" ${c.hide?'':'checked'} onchange="setHide('${c.id}',!this.checked);hideDlg()"><span><b>${esc(c.name)}</b> <span class="mute">학생 ${c.students.length}명${c.hide?' · 가림':''}</span></span></label>`).join('')}
+  <div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="btn p" onclick="U.modal=null;render()">닫기</button></div>`;render();
+}
+function setHide(id,on){
+  const c=clsOf(id);if(on)c.hide=true;else delete c.hide;
+  if(on){if(U.cls===id){U.cls=null;U.nsel=null;U.ci=0}if(U.oclass===id){U.oclass=null;U.odate=null;U.ocourse=0;U.wsel=null;U.wpick={}}}
+  save();
+}
+const setOcls=id=>wSet({oclass:id,ocourse:0,odate:null});
 const segP=(cur,fn)=>`<div class="seg">${[['week','주'],['month','월'],['all','누적']].map(([k,n])=>`<button class="${cur===k?'on':''}" onclick="${fn}('${k}')">${n}</button>`).join('')}</div>`;
 
 /* ----- 대시보드 ----- */
 function vDash(){
   const[f,t]=rangeOf(U.period);
-  setTop(`<h2>대시보드</h2><span class="mute">${PNAME()[U.period]}</span><span class="sp"></span>${segP(U.period,'setP')}`);
-  if(!DB.classes.length)return setBody(noClass());
+  setTop(`<h2>대시보드</h2><span class="mute">${PNAME()[U.period]}</span>${hideBtn()}<span class="sp"></span>${segP(U.period,'setP')}`);
+  if(!shown().length)return setBody(noClass());
   let kS=0,kB=0,kO=0;
-  const per=DB.classes.map(c=>{
+  const per=shown().map(c=>{
     const rows=c.students.map(s=>({s,st:statsFor(c.id,s.id,f,t)}));
     rows.forEach(r=>{if(r.st.total)kS++;kB+=r.st.bk.u+r.st.bk.f+r.st.bk.x;kO+=r.st.sg.w+r.st.sg.m+r.st.op.w+r.st.op.m+r.st.gr.w+r.st.gr.m});
     return{c,rows:rows.filter(r=>r.st.total).sort((a,b)=>b.st.total-a.st.total),ok:rows.filter(r=>r.st.n&&!r.st.total).length,no:rows.filter(r=>!r.st.n).length};
@@ -746,7 +763,7 @@ function grInp(cls,ci,d,lbl){return d?`<label style="display:flex;gap:8px;align-
 const cNm=(cls,ci)=>cls.courses[ci].short||cls.courses[ci].name;
 function vCheck(){
   const cls=curCls();
-  if(!cls){setTop('<h2>체크표</h2>');return setBody(noClass())}
+  if(!cls){setTop(`<h2>체크표</h2>${hideBtn()}`);return setBody(noClass())}
   U.date=snapDate(cls,U.date);
   const d=U.date,wk=weekDays(cls,d);
   setTop(`<h2>체크표</h2>${clsChips('setCls',cls.id)}<span class="sp"></span><div class="seg"><button class="${U.view==='tbl'?'on':''}" onclick="U.view='tbl';U.pop=null;render()">체크</button><button class="${U.view==='cal'?'on':''}" onclick="U.view='cal';U.pop=null;render()">달력</button></div>`);
@@ -1066,9 +1083,9 @@ function wSel(cls){
   return U.wsel;
 }
 function vWrong(){
-  if(!clsOf(U.oclass))U.oclass=DB.classes[0]?DB.classes[0].id:null;
-  setTop(`<h2>오답 종합</h2>${DB.classes.length?`<div class="chips">${DB.classes.map(c=>`<button class="chip ${U.oclass===c.id?'on':''}" onclick="wSet({oclass:'${c.id}',ocourse:0,odate:null})">${esc(c.name)}</button>`).join('')}</div>`:''}`);
-  if(!DB.classes.length)return setBody(noClass());
+  if(!clsOf(U.oclass))U.oclass=firstCls();
+  setTop(`<h2>오답 종합</h2>${U.oclass?clsChips('setOcls',U.oclass):hideBtn()}`);
+  if(!U.oclass)return setBody(noClass());
   const cls=clsOf(U.oclass);if(!cls.courses[U.ocourse])U.ocourse=0;
   const co=cls.courses[U.ocourse],d=wDate(cls),H=DB.ohist[cls.id]||{};
   const row=(sid,name)=>{const v=H[`w|${d}|${co.id}|${sid}`]||'';return`<div class="wrow"><b>${esc(name)}</b><div><textarea rows="1" data-sid="${sid}" oninput="wIn(this)" placeholder="${sid?'오답 붙여넣기':'이름 없이 한꺼번에 붙여넣기'}">${esc(v)}</textarea><div class="wnum">${wNums(v,sid)}</div></div></div>`};
@@ -1275,7 +1292,7 @@ function msgFor(cls,s,p,withEnc){
 function bubble(msg){if(U.encour){const i=msg.lastIndexOf('\n\n');if(i>0)return lnHTML(msg.slice(0,i))+'<span class="enc">'+esc(msg.slice(i+2))+'</span>'}return lnHTML(msg)}
 function vNotice(){
   const cls=curCls();
-  setTop(`<h2>톡방 공지</h2>${cls?clsChips('setCls',cls.id):''}<span class="sp"></span><div class="seg">${[['day','일일'],['week','주간'],['all','누적']].map(([k,n])=>`<button class="${U.nperiod===k?'on':''}" onclick="U.nperiod='${k}';render()">${n}</button>`).join('')}</div>`);
+  setTop(`<h2>톡방 공지</h2>${cls?clsChips('setCls',cls.id):hideBtn()}<span class="sp"></span><div class="seg">${[['day','일일'],['week','주간'],['all','누적']].map(([k,n])=>`<button class="${U.nperiod===k?'on':''}" onclick="U.nperiod='${k}';render()">${n}</button>`).join('')}</div>`);
   if(!cls)return setBody(noClass());
   if(!cls.students.length)return setBody('<div class="card empty">이 반에 학생이 없어요.</div>');
   if(!U.ndate)U.ndate=wDate0(cls);
@@ -1306,7 +1323,7 @@ function copy(t,msg){
 /* ----- 계획표 ----- */
 function vPlan(){
   const cls=curCls();
-  setTop(`<h2>계획표</h2>${cls?clsChips('setClsP',cls.id):''}<span class="sp"></span>`);
+  setTop(`<h2>계획표</h2>${cls?clsChips('setClsP',cls.id):hideBtn()}<span class="sp"></span>`);
   if(!cls)return setBody(noClass());
   if(U.ci>=cls.courses.length)U.ci=0;const ci=U.ci,co=cls.courses[ci],plan=planOf(cls.id,ci);
   const seg0=cls.courses.length>1?`<div class="seg">${cls.courses.map((c,i)=>`<button class="${U.ci===i?'on':''}" onclick="U.ci=${i};render()">과정${i+1} ${esc(c.short||c.name)}</button>`).join('')}</div>`:'';
@@ -1423,7 +1440,7 @@ function vSetup(){
   if(!clsOf(U.sc))U.sc=DB.classes[0].id;
   const cls=clsOf(U.sc);if(U.scourse>=cls.courses.length)U.scourse=0;
   const steps=['① 반 · 인원 · 요일','② 기한 · 사전 설정','③ 프롬프트 복사','④ 결과 붙여넣기'];
-  let h=`<div class="chips" style="margin-bottom:10px">${DB.classes.map(c=>`<button class="chip ${U.sc===c.id?'on':''}" onclick="U.sc='${c.id}';U.scourse=0;render()">${esc(c.name)}</button>`).join('')}</div>
+  let h=`<div class="chips" style="margin-bottom:10px">${DB.classes.map(c=>`<button class="chip ${U.sc===c.id?'on':''}" onclick="U.sc='${c.id}';U.scourse=0;render()">${esc(c.name)}${c.hide?' (가림)':''}</button>`).join('')}</div>
   <div class="stepper">${steps.map((s,i)=>`<button class="stp ${U.step===i+1?'on':U.step>i+1?'done':''}" onclick="U.step=${i+1};render()">${s}</button>`).join('')}</div>`;
   if(U.step===1){
     h+=`<div class="grid2"><div class="card"><label class="lb">반 이름</label><input value="${esc(cls.name)}" oninput="cls_(this,'name')" style="width:100%;margin-bottom:12px">
@@ -1437,7 +1454,7 @@ function vSetup(){
     <div class="mute" style="margin-top:4px">이미 나간 교재면 나간 쪽 다음 쪽을 ‘처음’에 적고 계획 시작일을 정하세요. 비우면 책 처음~끝, 수업 시작일부터예요.${c.pstart&&c.pstart>cls.start?` <b style="color:var(--pri)">→ ${rangeTxt(c)||'전체'} · ${md(c.pstart)}부터</b>`:rangeTxt(c)?` <b style="color:var(--pri)">→ ${rangeTxt(c)}</b>`:''}</div></div>`).join('')}
     ${(()=>{const no=cls.days.filter(x=>!cls.courses.some(c=>cDays(cls,c).includes(x)));return no.length?`<div class="banner">${dayTxt(no)}요일에 나가는 과정이 없어요. 위에서 요일을 골라 주세요.</div>`:''})()}
     ${cls.courses.length<3?'<button class="btn s" onclick="addCourse()">+ 과정 추가</button>':''}
-    <div style="margin-top:12px"><button class="btn d s" onclick="delClass()">이 반 삭제</button></div></div>
+    <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn s" onclick="setHide('${cls.id}',${!cls.hide});render();toast('${cls.hide?'다시 보여요':'가렸어요. 기록은 그대로예요'}')">${cls.hide?'이 반 다시 보이기':'이 반 가리기'}</button><button class="btn d s" onclick="delClass()">이 반 삭제</button></div></div>
     <div class="card"><label class="lb">학생 명단 (한 줄에 한 명 · 복사해서 붙여넣기)</label><textarea id="stl" style="height:300px">${esc(cls.students.map(s=>s.name).join('\n'))}</textarea><div style="display:flex;gap:8px;align-items:center;margin-top:8px"><button class="btn p" onclick="saveStudents()">명단 저장</button><span class="mute">${cls.students.length}명 저장됨 · 이름을 지우면 그 학생 기록도 지워져요</span></div></div></div>`;
   }else if(U.step===2){
     h+=`<div class="grid2"><div class="card"><b>과정별 수업 횟수 (앱이 계산)</b><div class="mute" style="margin:4px 0 8px">시작일부터 완료 기한까지 수업 요일에서 휴원일·평가일·여유 주를 뺀 횟수예요.</div>
@@ -1559,7 +1576,7 @@ function calOf(o,L){
   const a=L.reduce((m,c)=>c.start<m?c.start:m,'9999'),b=L.reduce((m,c)=>clsEnd(c)>m?clsEnd(c):m,'0000');
   return[...new Set([...(o.offs||[]).map(x=>x.date),...Object.keys(KR_HOL)])].filter(d=>d>=a&&d<=b).sort().map(d=>dayKind(o,d)).filter(Boolean);
 }
-function classFile(o,ids,P){const L=o.classes.filter(c=>ids.includes(c.id));return{schema:'hwnote-class/1',at:new Date().toISOString(),parts:P,classes:L.map(c=>packCls(o,c,P)),cal:calOf(o,L)}}
+function classFile(o,ids,P){const L=o.classes.filter(c=>ids.includes(c.id));return{schema:'hwnote-class/1',at:new Date().toISOString(),parts:P,classes:L.map(c=>{const x=packCls(o,c,P);delete x.c.hide;return x}),cal:calOf(o,L)}}
 function px(){const x=U.px??={ids:{},P:{plan:true,rec:true,wrong:true}};Object.keys(x.ids).forEach(i=>{if(!clsOf(i))delete x.ids[i]});return x}
 const pxIds=()=>Object.keys(px().ids).filter(i=>px().ids[i]);
 function exportCls(cp){
@@ -1637,7 +1654,7 @@ function impRun(){
   if(rep.length&&!confirm(`${rep.map(x=>`‘${clsOf(x.c.id).name}’`).join(', ')} 반의 지금 내용을 파일 내용으로 바꿀까요?${SY.user?' 연동된 다른 기기에도 반영돼요.':''}`))return;
   f.classes.forEach((x,i)=>{
     if(!pick[i])return;
-    if(pick[i]==='rep'){un.rep.push(packCls(DB,clsOf(x.c.id),all));putCls(x,x.c.id,P);un.names.push(x.c.name);return}
+    if(pick[i]==='rep'){un.rep.push(packCls(DB,clsOf(x.c.id),all));const hd=clsOf(x.c.id).hide;putCls(x,x.c.id,P);if(hd)clsOf(x.c.id).hide=true;un.names.push(x.c.name);return}
     const id=clsOf(x.c.id)?uid():x.c.id;let nm=x.c.name;if(DB.classes.some(c=>c.name===nm))nm+=' (받음)';
     putCls({...x,c:{...x.c,name:nm}},id,P);un.add.push(id);un.names.push(nm);
   });

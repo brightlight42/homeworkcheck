@@ -120,6 +120,7 @@ pre.pr{background:#0f172a;color:#e2e8f0;border-radius:14px;padding:14px;font:12.
 .day .n{font-weight:700;font-size:14px}
 .day.les{cursor:pointer;border-bottom:4px solid rgba(0,0,0,.18)}
 .day.fut{opacity:.78}
+.day.open{opacity:1;z-index:40}   /* 설명 창이 흐려지거나 뒤 칸에 가리지 않게 */
 .day.today{border-color:var(--vio)}
 .day .mk{position:absolute;right:5px;top:4px;font-size:12px;font-weight:700}
 /* 확정한 진도: 글자 뒤로 칸 전체에 희미한 체크 */
@@ -955,7 +956,7 @@ function calView(cls){
     }else if(r&&r.type==='noprog'){cls2+=' np les';click=`onclick="popDay('${dt}')"`;inner+=`<span class="t1">${esc(r.note)}</span>진도 없음`}
     else if(r&&r.type==='delay'){cls2+=' dl les';click=`onclick="popDay('${dt}')"`;inner+=`<span class="t1">연기</span>${r.part?'이 과정만':''}`}
     else if(r&&r.type==='spare'){cls2+=' sp les';click=`onclick="popDay('${dt}')"`;inner+='<span class="t1">여유</span>'}
-    if(U.pop===dt&&r)inner+=popHTML(cls,ci,r,col,rowi);
+    if(U.pop===dt&&r){cls2+=' open';inner+=popHTML(cls,ci,r,col,rowi)}
     cells+=`<div class="${cls2}" style="${style}" ${click}>${inner}</div>`;
   }
   const prog=cols.map((dae,i)=>{
